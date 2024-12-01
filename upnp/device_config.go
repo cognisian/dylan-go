@@ -10,28 +10,28 @@ import (
 const (
 	DEFAULT = `
 		[Server]
-			user=dylan
-			group=dylan
-			work_dir=/var/lib/dylan
-			log_dir=/var/lib/dylan/log
-			log_level=info
-			port=8200
-			net_interface=enp6s0
+		user=dylan
+		group=dylan
+		work_dir=/var/lib/dylan
+		log_dir=/var/lib/dylan/log
+		log_level=info
+		port=8200
+		net_interface=enp6s0
 
-			[DLNA]
-			name=Dylan DLNA
-			serial=123456789
-			model=1
-			ssdpd_socket=/run/dylan/ssdpd.sock
+		[DLNA]
+		name=Dylan DLNA
+		serial=123456789
+		model=1
+		ssdpd_socket=/run/dylan/ssdpd.sock
 
-			[Video]
-			video_dirs=''
-			video_categories="Movies,Actors,Genres,Rated,Random_Movies,Random_Actors,Random_Genres"
-			random_count=25
-			lookup_provider=""
+		[Video]
+		video_dirs=''
+		video_categories="Movies,Actors,Genres,Rated,Random_Movies,Random_Actors,Random_Genres"
+		random_count=25
+		lookup_provider=""
 
-			[Audio]
-			audio_dirs=''
+		[Audio]
+		audio_dirs=''
 	`
 )
 
@@ -111,7 +111,7 @@ func LoadConfig(cfgFileName string) (*Server, error) {
 		if ipnet, ok := addr.(*net.IPNet); ok && !ipnet.IP.IsLoopback() {
 			if ipnet.IP.To4() != nil {
 				serverCfg.IP = ipnet.IP.To4()
-				slog.Info("IP", slog.String("ip", ipnet.IP.To4().String()),
+				slog.Info("Setting IP", slog.String("ip", ipnet.IP.To4().String()),
 					slog.String("interface", serverCfg.NetInterface))
 			}
 		}

@@ -1,71 +1,17 @@
 package ssdp
 
 import (
-	"main/upnp"
-	"net"
 	"net/url"
-	"path/filepath"
 	"testing"
 )
-
-type testContext struct {
-	cfg   *upnp.Server
-	dev   *upnp.RootDevice
-	props *ServerProps
-}
-
-// Setup the UPnP Device before each test
-func (c *testContext) beforeEach() {
-	// Setup code for context goes here
-	cfg, err := upnp.LoadConfig(filepath.Join("testdata", "dylan.ini"))
-	if err == nil {
-		c.cfg = cfg
-	}
-
-	// Load the Device XML
-	d, err := upnp.NewDevice(cfg, filepath.Join("testdata", "dylan_desc.xml"))
-	if err == nil {
-		c.dev = d
-	}
-
-	props := new(ServerProps)
-	props.Address = net.UDPAddr{IP: net.ParseIP(MADDR), Port: MPORT, Zone: ""}
-	props.CacheTime = CACHE_TIME
-	props.Ttl = MULTICAST_TTL
-	c.props = props
-}
-
-// Teardown the UPnP Device before each test
-func (c *testContext) afterEach() {
-	// Teardown code for context goes here
-}
-
-// Wrapper function to call the setup/teardown before/after the test function
-// using the a test context c to store the created device
-func testCase(test func(t *testing.T, c *testContext)) func(*testing.T) {
-	return func(t *testing.T) {
-		context := &testContext{}
-		context.beforeEach()
-		defer context.afterEach()
-		test(t, context)
-	}
-}
 
 func TestAliveMessages(t *testing.T) {
 
 	t.Run("Test Alive messages",
 		testCase(func(t *testing.T, c *testContext) {
 
-			// Set up device properties
-			serviceTypes := make([]string, 0, len(c.dev.Device.Services.ServiceList))
-			for _, service := range c.dev.Device.Services.ServiceList {
-				serviceTypes = append(serviceTypes, service.ServiceType)
-			}
-
 			// Create the ALIVE messages
-			msgs, err := NewAliveMessages(*c.props, c.dev.URLBase,
-				c.dev.Device.UPnPServerDesc, c.dev.Device.UDN,
-				c.dev.Device.DeviceType, serviceTypes)
+			msgs, err := NewAliveMessages(*c.props, *c.dev)
 			if err != nil {
 				t.Error("Unable to create new alive messages")
 			}
@@ -90,15 +36,9 @@ func TestByeByeMessages(t *testing.T) {
 		testCase(func(t *testing.T, c *testContext) {
 
 			// Fixtures
-			// Set up device properties
-			serviceTypes := make([]string, 0, len(c.dev.Device.Services.ServiceList))
-			for _, service := range c.dev.Device.Services.ServiceList {
-				serviceTypes = append(serviceTypes, service.ServiceType)
-			}
 
 			// Create the BYEBYE messages
-			msgs, err := NewByeByeMessage(*c.props, c.dev.Device.UDN,
-				c.dev.Device.DeviceType, serviceTypes)
+			msgs, err := NewByeByeMessage(*c.props, *c.dev)
 			if err != nil {
 				t.Error("Unable to create new byebye message")
 			}
@@ -142,7 +82,8 @@ func TestByeByeMessageUnmarshal(t *testing.T) {
 
 			// Test
 			got := new(ByeBye)
-			Unmarshal(got, []byte(want.String()))
+			gotMap := Parse([]byte(want.String()))
+			got.Unmarshal(gotMap)
 
 			t.Logf("%s\n", got.String())
 			if got.RequestLine != want.RequestLine {
@@ -194,7 +135,8 @@ func TestUpdateMessageUnmarshal(t *testing.T) {
 
 			// Test
 			got := new(Update)
-			Unmarshal(got, []byte(want.String()))
+			gotMap := Parse([]byte(want.String()))
+			got.Unmarshal(gotMap)
 
 			t.Logf("%s\n", got.String())
 			if got.RequestLine != want.RequestLine {

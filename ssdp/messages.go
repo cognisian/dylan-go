@@ -2,6 +2,10 @@ package ssdp
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
+	"log/slog"
+	"main/upnp"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -22,7 +26,6 @@ const (
 	NOTIFY   = "NOTIFY * HTTP/1.1"
 	SEARCH   = "M-SEARCH * HTTP/1.1"
 	RESPONSE = "HTTP/1.1 200 OK"
-	NT_ROOT  = "upnp:rootdevice"
 )
 
 const (
@@ -36,7 +39,7 @@ const (
 		"SERVER: {{.UserAgent}}\r\n" +
 		"USN: {{.USN}}\r\n" +
 		"\r\n" +
-		"{{end}}" +
+		"{{end}}\n" +
 
 		"{{define \"Update\"}}" +
 		"{{.RequestLine}}\r\n" +
@@ -55,7 +58,17 @@ const (
 		"NTS: {{.NTS}}\r\n" +
 		"USN: {{.USN}}\r\n" +
 		"\r\n" +
-		"{{end}}" +
+		"{{end}}\n" +
+
+		"{{define \"Search\"}}" +
+		"{{.RequestLine}}\r\n" +
+		"HOST: {{.Host}}\r\n" +
+		"MAN: {{.MAN}}\r\n" +
+		"MX: {{.MX}}\r\n" +
+		"ST: {{.ST}}\r\n" +
+		"USER-AGENT: {{.UserAgent}}\r\n" +
+		"\r\n" +
+		"{{end}}\n" +
 
 		"{{define \"Response\"}}" +
 		"{{.RequestLine}}\r\n" +
@@ -67,12 +80,13 @@ const (
 		"ST: {{.ST}}\r\n" +
 		"USN: {{.USN}}\r\n" +
 		"\r\n" +
-		"{{end}}"
+		"{{end}}\n"
 )
 
 // SSDP Message types
 type SSDPMessage interface {
 	String() string
+	MessageType() string
 	Unmarshal(fields map[string]string)
 }
 
@@ -112,10 +126,10 @@ type Update struct {
 
 type Search struct {
 	message
+	Host           string `ssdp:"host"`
 	MAN            string `ssdp:"man"`
 	MX             string `ssdp:"mx"`
 	ST             string `ssdp:"st"`
-	USN            string `ssdp:"usn"`
 	UserAgent      string `ssdp:"user-agent"`
 	CpFriendlyName string `ssdp:"cpfn.upnp.org"`
 	CpUUID         string `ssdp:"cpfn.upnp.org"`
@@ -126,6 +140,7 @@ type SearchResponse struct {
 	Date           string   `ssdp:"date"`
 	EXT            string   `ssdp:"ext"`
 	ST             string   `ssdp:"st"`
+	USN            string   `ssdp:"usn"`
 	Location       *url.URL `ssdp:"location"`
 	UserAgent      string   `ssdp:"server"`
 	CacheControl   uint16   `ssdp:"cache-control"`
@@ -135,15 +150,13 @@ type SearchResponse struct {
 	SecureLocation *url.URL `ssdp:"searchport.upnp.org"`
 }
 
-// Take a buffer containing the SSDP message and populate the
-// appropriate SSDP message object ssdp
-func Unmarshal(ssdp SSDPMessage, buf []byte) {
-
-	in := string(buf)
+// Parse a string SSDP message into a map
+func Parse(buf []byte) map[string]string {
 
 	// Create the map to hold the message headers name as key and
 	// associated values
 	fields := make(map[string]string)
+	in := string(buf)
 
 	// SSDP has \r\n as the line delimter
 	// The first line will be one of NOTIFY/SEARCH/RESPONSE
@@ -163,115 +176,112 @@ func Unmarshal(ssdp SSDPMessage, buf []byte) {
 	for _, line := range lines[1:] {
 		line = strings.Trim(line, " ")
 		fieldName, val, _ := strings.Cut(line, ":")
-		fieldName = strings.Trim(fieldName, " ")
-		val = strings.Trim(val, " ")
 
-		fields[strings.ToLower(fieldName)] = val
+		fieldName = strings.Trim(fieldName, " ")
+		fieldName = strings.ToLower(fieldName)
+
+		val = strings.Trim(val, " ")
+		val = strings.ReplaceAll(val, "\"", "")
+		if fieldName == "cache-control" {
+			_, val, _ = strings.Cut(line, "=")
+		}
+
+		fields[fieldName] = val
 	}
 
-	// With the given message fields set its values
-	ssdp.Unmarshal(fields)
+	return fields
 }
 
-// Create the set of ssdp:alive messages necessary to annouce the UPnP Device and its
-// services.  The props is the set of properites to initialize the SSDP listener/writer,
-// baseURL is the base URL the UPnP server will be listening on for requests,
-// upnpServerDesc is the string to be in used in the Server key,
-// deviceUUID is the device UUID string to use in the NT key,
-// deviceUDNVer is the root unique device name and devices version in form of usn:ver
-// of the device to use in the USN (unique service name) key,
-// deviceServicesVer is the array of the device's services unique service names (USN) and versions
-// in form of usn:ver.
-// It will return the list of announce messages to that shouled be sent.
-func NewAliveMessages(props ServerProps, baseURL string,
-	upnpServerDesc string, deviceUUID string, deviceType string,
-	deviceServicesVer []string) ([]*Alive, error) {
+// Take a buffer containing the SSDP message and retuns the message type, the populated msg
+// or the err if any
+func Unmarshal(fields map[string]string) (msg SSDPMessage, err error) {
+
+	// With the given message create it and set its values
+	if action, ok := fields["nts"]; ok {
+		switch action {
+		case ALIVE:
+			msg = new(Alive)
+		case UPDATE:
+			msg = new(Update)
+		case BYEBYE:
+			msg = new(ByeBye)
+		default:
+			return nil, errors.New("unrecognized SSDP notification type " + action)
+		}
+	} else if action, ok := fields["man"]; ok {
+		switch action {
+		case DISCOVER:
+			msg = new(Search)
+		default:
+			return nil, errors.New("unrecognized SSDP notification type " + action)
+		}
+	} else {
+		msg = new(SearchResponse)
+	}
+
+	msg.Unmarshal(fields)
+	return msg, nil
+}
+
+// Create the set of ssdp:alive messages necessary to annouce the UPnP Device and
+// its services.  The props is the set of properites to initialize the SSDP
+// listener/writer, and the root UPnP device. It will return the list of announce
+// messages to that shouled be sent.
+func NewAliveMessages(props ServerProps, root upnp.Root) ([]Alive, error) {
 
 	// create array with min 4 slots for messages: 3 root, 1 service
-	announce := make([]*Alive, 0, 4)
+	announce := make([]Alive, 0, 4)
 
 	// Get BootID
 	if props.BootID == 0 {
 		props.BootID = uint32(time.Now().Unix())
 	}
 
-	// Announce the root device has arrived
-	// 3 announce messages are required for the root device
-	rootDeviceUUID := "uuid:" + deviceUUID
-	upnpURL, err := url.Parse(baseURL)
+	upnpURL, err := url.Parse(root.URLBase)
 	if err != nil {
 		return nil, err
 	}
 
-	rootDeviceMsg1 := new(Alive)
-	rootDeviceMsg1.notify = notify{
-		message:  message{RequestLine: NOTIFY},
-		Host:     props.Address.String(),
-		NT:       NT_ROOT,
-		NTS:      ALIVE,
-		USN:      rootDeviceUUID + "::" + NT_ROOT,
-		BootID:   props.BootID,
-		ConfigID: 1,
+	// Announce the root device has arrived
+	// 3 announce messages are required for the root device
+	var rootDeviceMsg Alive
+	for nt, usn := range root.Device.GetDeviceUSNs() {
+		rootDeviceMsg = *new(Alive)
+		rootDeviceMsg.notify = notify{
+			message:  message{RequestLine: NOTIFY},
+			Host:     props.Address.String(),
+			NT:       nt,
+			NTS:      quote(ALIVE),
+			USN:      usn,
+			BootID:   props.BootID,
+			ConfigID: 1,
+		}
+		rootDeviceMsg.Location = upnpURL
+		rootDeviceMsg.UserAgent = root.Device.UPnPServerDesc
+		rootDeviceMsg.CacheControl = props.CacheTime
+
+		announce = append(announce, rootDeviceMsg)
 	}
-	rootDeviceMsg1.Location = upnpURL
-	rootDeviceMsg1.UserAgent = upnpServerDesc
-	rootDeviceMsg1.CacheControl = props.CacheTime
-
-	announce = append(announce, rootDeviceMsg1)
-
-	rootDeviceMsg2 := new(Alive)
-	rootDeviceMsg2.notify = notify{
-		message:  message{RequestLine: NOTIFY},
-		Host:     props.Address.String(),
-		NT:       rootDeviceUUID,
-		NTS:      ALIVE,
-		USN:      rootDeviceUUID,
-		BootID:   props.BootID,
-		ConfigID: 1,
-	}
-	rootDeviceMsg2.Location = upnpURL
-	rootDeviceMsg2.UserAgent = upnpServerDesc
-	rootDeviceMsg2.CacheControl = props.CacheTime
-
-	announce = append(announce, rootDeviceMsg2)
-
-	deviceTypeName := deviceType
-	rootDeviceMsg3 := new(Alive)
-	rootDeviceMsg3.notify = notify{
-		message:  message{RequestLine: NOTIFY},
-		Host:     props.Address.String(),
-		NT:       deviceTypeName,
-		NTS:      ALIVE,
-		USN:      rootDeviceUUID + "::" + deviceTypeName,
-		BootID:   props.BootID,
-		ConfigID: 1,
-	}
-	rootDeviceMsg3.Location = upnpURL
-	rootDeviceMsg3.UserAgent = upnpServerDesc
-	rootDeviceMsg3.CacheControl = props.CacheTime
-
-	announce = append(announce, rootDeviceMsg3)
 
 	// TODO Announce each  embedded devices
 
 	// Announce each service in each of the devices (ie root and embedded) is available
-	for _, srvTypeVer := range deviceServicesVer {
-		serviceName := "urn:schemas-upnp-org:service:" + srvTypeVer
-		serviceTypeMsg := new(Alive)
-		serviceTypeMsg.notify = notify{
+	for nt, usn := range root.Device.GetServiceUSNs() {
+		rootDeviceMsg = *new(Alive)
+		rootDeviceMsg.notify = notify{
 			message:  message{RequestLine: NOTIFY},
 			Host:     props.Address.String(),
-			NT:       serviceName,
-			NTS:      ALIVE,
-			USN:      "uuid:" + deviceUUID + "::" + serviceName,
+			NT:       nt,
+			NTS:      quote(ALIVE),
+			USN:      usn,
 			BootID:   props.BootID,
 			ConfigID: 1,
 		}
-		serviceTypeMsg.Location = upnpURL
-		serviceTypeMsg.UserAgent = upnpServerDesc
-		serviceTypeMsg.CacheControl = props.CacheTime
+		rootDeviceMsg.Location = upnpURL
+		rootDeviceMsg.UserAgent = root.Device.UPnPServerDesc
+		rootDeviceMsg.CacheControl = props.CacheTime
 
-		announce = append(announce, serviceTypeMsg)
+		announce = append(announce, rootDeviceMsg)
 	}
 
 	return announce, nil
@@ -280,70 +290,43 @@ func NewAliveMessages(props ServerProps, baseURL string,
 // Create the ssdp:bybye messages necessary to annouce the UPnP Device is leaving.  There
 // should be 1 byebye message per 1 alive message
 // The props is the set of properites to initialize the SSDP listener/writ
-func NewByeByeMessage(props ServerProps, deviceUUID string, deviceType string,
-	deviceServicesVer []string) ([]*ByeBye, error) {
+func NewByeByeMessage(props ServerProps, root upnp.Root) ([]ByeBye, error) {
 
 	// create array with min 4 slots for messages: 3 root, 1 service
-	announce := make([]*ByeBye, 0, 4)
+	announce := make([]ByeBye, 0, 4)
 
 	// Announce the root device is leaving
-	rootDeviceUUID := "uuid:" + deviceUUID + "::" + NT_ROOT
-	rootDeviceMsg := new(ByeBye)
-	rootDeviceMsg.notify = notify{
-		message:  message{RequestLine: NOTIFY},
-		Host:     props.Address.String(),
-		NT:       NT_ROOT,
-		NTS:      BYEBYE,
-		USN:      rootDeviceUUID,
-		BootID:   props.BootID,
-		ConfigID: 1,
+	var rootDeviceMsg ByeBye
+	for nt, usn := range root.Device.GetDeviceUSNs() {
+		rootDeviceMsg = *new(ByeBye)
+		rootDeviceMsg.notify = notify{
+			message:  message{RequestLine: NOTIFY},
+			Host:     props.Address.String(),
+			NT:       nt,
+			NTS:      quote(BYEBYE),
+			USN:      usn,
+			BootID:   props.BootID,
+			ConfigID: 1,
+		}
+		announce = append(announce, rootDeviceMsg)
 	}
-	announce = append(announce, rootDeviceMsg)
-
-	rootDeviceMsg2 := new(ByeBye)
-	rootDeviceMsg2.notify = notify{
-		message:  message{RequestLine: NOTIFY},
-		Host:     props.Address.String(),
-		NT:       rootDeviceUUID,
-		NTS:      BYEBYE,
-		USN:      rootDeviceUUID,
-		BootID:   props.BootID,
-		ConfigID: 1,
-	}
-
-	announce = append(announce, rootDeviceMsg2)
-
-	deviceTypeName := deviceType
-	rootDeviceMsg3 := new(ByeBye)
-	rootDeviceMsg3.notify = notify{
-		message:  message{RequestLine: NOTIFY},
-		Host:     props.Address.String(),
-		NT:       deviceTypeName,
-		NTS:      BYEBYE,
-		USN:      rootDeviceUUID + "::" + deviceTypeName,
-		BootID:   props.BootID,
-		ConfigID: 1,
-	}
-
-	announce = append(announce, rootDeviceMsg3)
 
 	// TODO Announce each  embedded devices
 
 	// Announce each service in each of the devices (ie root and embedded) is available
-	for _, srvTypeVer := range deviceServicesVer {
-		serviceName := "urn:schemas-upnp-org:service:" + srvTypeVer
-		serviceTypeMsg := new(ByeBye)
-		serviceTypeMsg.notify = notify{
+	for nt, usn := range root.Device.GetServiceUSNs() {
+		rootDeviceMsg = *new(ByeBye)
+		rootDeviceMsg.notify = notify{
 			message:  message{RequestLine: NOTIFY},
 			Host:     props.Address.String(),
-			NT:       serviceName,
-			NTS:      BYEBYE,
-			USN:      "uuid:" + deviceUUID + "::" + serviceName,
+			NT:       nt,
+			NTS:      quote(BYEBYE),
+			USN:      usn,
 			BootID:   props.BootID,
 			ConfigID: 1,
 		}
 
-		announce = append(announce, serviceTypeMsg)
+		announce = append(announce, rootDeviceMsg)
 	}
 
 	return announce, nil
@@ -351,71 +334,88 @@ func NewByeByeMessage(props ServerProps, deviceUUID string, deviceType string,
 
 // Create the ssdp:bybye messages necessary to annouce the UPnP Device is leaving
 // The props is the set of properites to initialize the SSDP listener/writ
-func NewUpdateMessage(props ServerProps, deviceUUID string, baseURL string) (*Update, error) {
+func NewUpdateMessage(props ServerProps, root upnp.Root) ([]Update, error) {
+
+	announce := make([]Update, 0, 4)
 
 	// Get BootID
 	nextBootID := uint32(time.Now().Unix())
 
-	// Announce the root device is updating
-	rootDeviceUUID := "uuid:" + deviceUUID + "::" + NT_ROOT
-	upnpURL, err := url.Parse(baseURL)
+	// Set the values
+	upnpURL, err := url.Parse(root.URLBase)
 	if err != nil {
 		return nil, err
 	}
 
-	rootDeviceMsg := new(Update)
+	usns := root.Device.GetDeviceUSNs()
+	usn := usns["upnp:rootdevice"]
+
+	// Announce the root device is updating
+	rootDeviceMsg := *new(Update)
 	rootDeviceMsg.notify = notify{
 		message:  message{RequestLine: NOTIFY},
 		Host:     props.Address.String(),
-		NT:       NT_ROOT,
-		NTS:      UPDATE,
-		USN:      rootDeviceUUID,
+		NT:       "upnp:rootdevice",
+		NTS:      quote(UPDATE),
+		USN:      usn,
 		BootID:   props.BootID,
 		ConfigID: 1,
 	}
 	rootDeviceMsg.Location = upnpURL
 	rootDeviceMsg.NextBootID = nextBootID
 
+	announce = append(announce, rootDeviceMsg)
+
 	// Update SSDP server props for next boot ID
 	props.BootID = nextBootID
 
-	return rootDeviceMsg, nil
+	return announce, nil
 }
 
 // Create the ssdp:bybye messages necessary to annouce the UPnP Device is leaving
 // The props is the set of properites to initialize the SSDP listener/writ
-func NewSearchMessage(props ServerProps, deviceUUID string, upnpServerDesc string) (*Search, error) {
+func NewSearchMessage(props ServerProps, st string, userAgent string) (Search, error) {
 
 	// Announce the root device is leaving
-	rootDeviceMsg := new(Search)
+	rootDeviceMsg := *new(Search)
 	rootDeviceMsg.message = message{RequestLine: SEARCH}
 	rootDeviceMsg.MAN = props.Address.String()
-	rootDeviceMsg.MX = NT_ROOT
-	rootDeviceMsg.ST = BYEBYE
-	rootDeviceMsg.UserAgent = upnpServerDesc
+	rootDeviceMsg.MX = "upnp:rootdevice"
+	rootDeviceMsg.ST = st
+	rootDeviceMsg.UserAgent = userAgent
 
 	return rootDeviceMsg, nil
 }
 
-// Create the search response message to respond the request specified in search with the device
-// desction XML URL baseUrl and the devices User Agent string upnpServerDesc.
-func NewSearchResponseMessage(props ServerProps, search Search, baseURL string,
-	upnpServerDesc string) (*SearchResponse, error) {
+// Create the search response message to respond to the search request by finding
+// the device/service which is being searched for.  Returns err if the search target
+// cannot be found
+func NewSearchResponseMessage(props ServerProps, search *Search, root upnp.Root) (SearchResponse, error) {
 
-	upnpURL, err := url.Parse(baseURL)
-	if err != nil {
-		return nil, err
+	var usn string
+	var agent string
+
+	// Find what is being searched for
+	if ok := root.Device.IsDevice(search.ST); ok {
+		usn = root.Device.GetDeviceUSNs()[search.ST]
+	} else if serv, ok := root.Device.HasService(search.ST); ok {
+		usn = serv.ServiceType
+	} else {
+		err := fmt.Sprintf("unable to locate search target %s", search.ST)
+		return SearchResponse{}, errors.New(err)
 	}
 
-	// Announce the root device is leaving
-	var responseMsg = new(SearchResponse)
-	responseMsg.message = message{RequestLine: RESPONSE}
-	responseMsg.Date = time.Now().Format(http.TimeFormat)
-	responseMsg.EXT = ""
-	responseMsg.ST = search.MX
-	responseMsg.Location = upnpURL
-	responseMsg.UserAgent = upnpServerDesc
-	responseMsg.CacheControl = props.CacheTime
+	// Respond to search request
+	responseMsg := SearchResponse{
+		message:      message{RequestLine: RESPONSE},
+		Date:         time.Now().Format(http.TimeFormat),
+		EXT:          "",
+		ST:           quote(search.ST),
+		USN:          usn,
+		Location:     root.DeviceXMLLocation,
+		UserAgent:    agent,
+		CacheControl: props.CacheTime,
+	}
 
 	return responseMsg, nil
 }
@@ -423,6 +423,10 @@ func NewSearchResponseMessage(props ServerProps, search Search, baseURL string,
 // Implement the SSDPMessage Interface for ALIVE
 func (msg *Alive) String() string {
 	return generateMessage("Alive", msg)
+}
+
+func (msg *Alive) MessageType() string {
+	return msg.NTS
 }
 
 func (msg *Alive) Unmarshal(fields map[string]string) {
@@ -438,6 +442,10 @@ func (msg *Update) String() string {
 	return generateMessage("Update", msg)
 }
 
+func (msg *Update) MessageType() string {
+	return msg.NTS
+}
+
 func (msg *Update) Unmarshal(fields map[string]string) {
 	ssdpMsg := new(notify)
 	ssdpMsg.RequestLine = fields["request"]
@@ -449,6 +457,10 @@ func (msg *Update) Unmarshal(fields map[string]string) {
 // Implement the AdvertiseMessage Interface for BYEBYE
 func (msg *ByeBye) String() string {
 	return generateMessage("ByeBye", msg)
+}
+
+func (msg *ByeBye) MessageType() string {
+	return msg.NTS
 }
 
 func (msg *ByeBye) Unmarshal(fields map[string]string) {
@@ -464,6 +476,10 @@ func (msg *Search) String() string {
 	return generateMessage("Search", msg)
 }
 
+func (msg *Search) MessageType() string {
+	return msg.MAN
+}
+
 func (msg *Search) Unmarshal(fields map[string]string) {
 	ssdpMsg := new(notify)
 	ssdpMsg.RequestLine = fields["request"]
@@ -474,6 +490,10 @@ func (msg *Search) Unmarshal(fields map[string]string) {
 // Implement the SSDPMessage Interface for SEARCH
 func (msg *SearchResponse) String() string {
 	return generateMessage("Response", msg)
+}
+
+func (msg *SearchResponse) MessageType() string {
+	return ""
 }
 
 func (msg *SearchResponse) Unmarshal(fields map[string]string) {
@@ -511,6 +531,7 @@ func setValue(v reflect.Value, data map[string]string) error {
 			tag := tf.Tag.Get("ssdp")
 			if value, ok := data[tag]; ok {
 				if vf.IsValid() && vf.CanSet() && vf.String() == "" {
+					value = strings.ReplaceAll(value, "\"", "")
 					vf.SetString(value)
 				}
 			}
@@ -553,14 +574,22 @@ func setValue(v reflect.Value, data map[string]string) error {
 func generateMessage(tmplName string, msg SSDPMessage) string {
 	tmpl, err := template.New(tmplName).Parse(TEMPLATES)
 	if err != nil {
+		slog.Error("Unable to generate SSDP message template",
+			slog.Any("error", err))
 		return ""
 	}
 
 	buf := new(bytes.Buffer)
 	err = tmpl.Execute(buf, msg)
 	if err != nil {
+		slog.Error("Unable to generate SSDP message string",
+			slog.Any("error", err))
 		return ""
 	}
 
 	return buf.String()
+}
+
+func quote(m string) string {
+	return "\"" + m + "\""
 }

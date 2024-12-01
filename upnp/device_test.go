@@ -20,14 +20,14 @@ func TestDeviceInit(t *testing.T) {
 
 	// Test that the details are loaded and host was properly set
 	want := 1
-	got := len(d.Device.Icons.IconList)
+	got := len(d.Device.Icons)
 	if want != got {
 		t.Errorf("Load XML did not get Icons list, wanted: %d got: %d", want, got)
 	}
 
 	// Test that the service details are loaded and host was properly set
 	want = 2
-	got = len(d.Device.Services.ServiceList)
+	got = len(d.Device.Services)
 	if want != got {
 		t.Errorf("Load XML did not get Services list, wanted: %d got: %d", want, got)
 	}
