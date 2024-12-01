@@ -26,6 +26,16 @@ func TestAliveMessages(t *testing.T) {
 				t.Errorf("Did not generate correct alive messages. wanted: %d, got %d",
 					want, got)
 			}
+
+			// Test
+			wantedNTS := "ssdp:alive"
+			for _, got := range msgs {
+				t.Logf("\n%s", got.String())
+				if got.NTS != wantedNTS {
+					t.Errorf("Did not generate correct alive message. wanted: %s, got %s",
+						wantedNTS, got.NTS)
+				}
+			}
 		}),
 	)
 }
@@ -54,7 +64,7 @@ func TestByeByeMessages(t *testing.T) {
 			// Test
 			wantedNTS := "ssdp:byebye"
 			for _, got := range msgs {
-				t.Logf("%s\n", got.String())
+				t.Logf("\n%s", got.String())
 				if got.NTS != wantedNTS {
 					t.Errorf("Did not generate correct byebye message. wanted: %s, got %s",
 						wantedNTS, got.NTS)
@@ -85,7 +95,7 @@ func TestByeByeMessageUnmarshal(t *testing.T) {
 			gotMap := Parse([]byte(want.String()))
 			got.Unmarshal(gotMap)
 
-			t.Logf("%s\n", got.String())
+			t.Logf("\n%s", got.String())
 			if got.RequestLine != want.RequestLine {
 				t.Errorf("Did not generate correct byebye message Request. wanted: %s, got %s",
 					want.RequestLine, got.RequestLine)
@@ -105,6 +115,40 @@ func TestByeByeMessageUnmarshal(t *testing.T) {
 			if got.USN != want.USN {
 				t.Errorf("Did not generate correct byebye message USN. wanted: %s, got %s",
 					want.USN, got.USN)
+			}
+		}),
+	)
+}
+
+func TestUpdateMessage(t *testing.T) {
+
+	t.Run("Test Update message",
+		testCase(func(t *testing.T, c *testContext) {
+
+			// Fixtures
+
+			// Create the BYEBYE messages
+			msgs, err := NewUpdateMessage(*c.props, *c.dev)
+			if err != nil {
+				t.Error("Unable to create new update message")
+			}
+
+			//Test
+			want := 1
+			got := len(msgs)
+			if want != got {
+				t.Errorf("Did not generate correct update message. wanted: %d, got %d",
+					want, got)
+			}
+
+			// Test
+			wantedNTS := "ssdp:update"
+			for _, got := range msgs {
+				t.Logf("\n%s", got.String())
+				if got.NTS != wantedNTS {
+					t.Errorf("Did not generate correct update message. wanted: %s, got %s",
+						wantedNTS, got.NTS)
+				}
 			}
 		}),
 	)
@@ -138,7 +182,7 @@ func TestUpdateMessageUnmarshal(t *testing.T) {
 			gotMap := Parse([]byte(want.String()))
 			got.Unmarshal(gotMap)
 
-			t.Logf("%s\n", got.String())
+			t.Logf("\n%s", got.String())
 			if got.RequestLine != want.RequestLine {
 				t.Errorf("Did not generate correct update message Request. wanted: %s, got %s",
 					want.RequestLine, got.RequestLine)
@@ -162,6 +206,76 @@ func TestUpdateMessageUnmarshal(t *testing.T) {
 			if *got.Location != *want.Location {
 				t.Errorf("Did not generate correct update message Location. wanted: %s, got %s",
 					want.Location, got.Location)
+			}
+		}),
+	)
+}
+
+func TestSearchMessage(t *testing.T) {
+
+	t.Run("Test Search message",
+		testCase(func(t *testing.T, c *testContext) {
+
+			// Fixtures
+			st := "urn:schemas-upnp-org:device:MediaServer:1"
+			userAgent := "Test/Machine UPnP/2.0 Some/Other"
+
+			// Create the DISCOVER messages
+			got, err := NewSearchMessage(*c.props, st, userAgent, "", "")
+			if err != nil {
+				t.Error("Unable to create new search message")
+			}
+
+			// Test
+			wantedST := st
+			t.Logf("\n%s", got.String())
+			if got.ST != wantedST {
+				t.Errorf("Did not generate correct search message. wanted: %s, got %s",
+					wantedST, got.ST)
+			}
+		}),
+	)
+}
+
+func TestSearchResponseMessage(t *testing.T) {
+
+	t.Run("Test SearchResponse message",
+		testCase(func(t *testing.T, c *testContext) {
+
+			// Fixtures
+			wantedST := "urn:schemas-upnp-org:device:MediaServer:1"
+			wantedUSN := "uuid:" + c.dev.Device.UDN + "::" + wantedST
+			userAgent := "Test/Machine UPnP/2.0 Some/Other"
+
+			// Create the DISCOVER messages
+			search, err := NewSearchMessage(*c.props, wantedST, userAgent, "", "")
+			if err != nil {
+				t.Error("Unable to create new search message")
+			}
+
+			got, err := NewSearchResponseMessage(*c.props, &search, *c.dev)
+			if err != nil {
+				t.Error("Unable to create new search response message")
+			}
+
+			// Test
+			t.Logf("SEARCH:\n%s", search.String())
+			t.Logf("RESPONSE:\n%s", got.String())
+			if got.UserAgent != c.dev.Device.UPnPServerDesc {
+				t.Errorf("Did not generate correct search response message UserAgent. wanted: %s, got %s",
+					userAgent, got.UserAgent)
+			}
+			if got.Location != c.dev.DeviceXMLLocation {
+				t.Errorf("Did not generate correct search response message Location. wanted: %s, got %s",
+					wantedST, got.ST)
+			}
+			if got.ST != wantedST {
+				t.Errorf("Did not generate correct search response message ST. wanted: %s, got %s",
+					wantedST, got.ST)
+			}
+			if got.USN != wantedUSN {
+				t.Errorf("Did not generate correct search response message USN. wanted: %s, got %s",
+					wantedUSN, got.USN)
 			}
 		}),
 	)

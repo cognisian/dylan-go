@@ -251,7 +251,7 @@ func NewAliveMessages(props ServerProps, root upnp.Root) ([]Alive, error) {
 			message:  message{RequestLine: NOTIFY},
 			Host:     props.Address.String(),
 			NT:       nt,
-			NTS:      quote(ALIVE),
+			NTS:      ALIVE,
 			USN:      usn,
 			BootID:   props.BootID,
 			ConfigID: 1,
@@ -272,7 +272,7 @@ func NewAliveMessages(props ServerProps, root upnp.Root) ([]Alive, error) {
 			message:  message{RequestLine: NOTIFY},
 			Host:     props.Address.String(),
 			NT:       nt,
-			NTS:      quote(ALIVE),
+			NTS:      ALIVE,
 			USN:      usn,
 			BootID:   props.BootID,
 			ConfigID: 1,
@@ -303,7 +303,7 @@ func NewByeByeMessage(props ServerProps, root upnp.Root) ([]ByeBye, error) {
 			message:  message{RequestLine: NOTIFY},
 			Host:     props.Address.String(),
 			NT:       nt,
-			NTS:      quote(BYEBYE),
+			NTS:      BYEBYE,
 			USN:      usn,
 			BootID:   props.BootID,
 			ConfigID: 1,
@@ -320,7 +320,7 @@ func NewByeByeMessage(props ServerProps, root upnp.Root) ([]ByeBye, error) {
 			message:  message{RequestLine: NOTIFY},
 			Host:     props.Address.String(),
 			NT:       nt,
-			NTS:      quote(BYEBYE),
+			NTS:      BYEBYE,
 			USN:      usn,
 			BootID:   props.BootID,
 			ConfigID: 1,
@@ -356,7 +356,7 @@ func NewUpdateMessage(props ServerProps, root upnp.Root) ([]Update, error) {
 		message:  message{RequestLine: NOTIFY},
 		Host:     props.Address.String(),
 		NT:       "upnp:rootdevice",
-		NTS:      quote(UPDATE),
+		NTS:      UPDATE,
 		USN:      usn,
 		BootID:   props.BootID,
 		ConfigID: 1,
@@ -372,17 +372,24 @@ func NewUpdateMessage(props ServerProps, root upnp.Root) ([]Update, error) {
 	return announce, nil
 }
 
-// Create the ssdp:bybye messages necessary to annouce the UPnP Device is leaving
-// The props is the set of properites to initialize the SSDP listener/writ
-func NewSearchMessage(props ServerProps, st string, userAgent string) (Search, error) {
+// Create the ssdp:discover message used by control point to find a networked device
+func NewSearchMessage(props ServerProps, st string, userAgent string,
+	CpName string, CpUUID string) (Search, error) {
 
 	// Announce the root device is leaving
 	rootDeviceMsg := *new(Search)
 	rootDeviceMsg.message = message{RequestLine: SEARCH}
-	rootDeviceMsg.MAN = props.Address.String()
+	rootDeviceMsg.Host = props.Address.String()
+	rootDeviceMsg.MAN = quote(DISCOVER)
 	rootDeviceMsg.MX = "upnp:rootdevice"
 	rootDeviceMsg.ST = st
 	rootDeviceMsg.UserAgent = userAgent
+	if CpName != "" {
+		rootDeviceMsg.CpFriendlyName = CpName
+	}
+	if CpUUID != "" {
+		rootDeviceMsg.CpUUID = CpUUID
+	}
 
 	return rootDeviceMsg, nil
 }
@@ -396,10 +403,13 @@ func NewSearchResponseMessage(props ServerProps, search *Search, root upnp.Root)
 	var agent string
 
 	// Find what is being searched for
+	// TODO find USN/UserAgent from embedded devices
 	if ok := root.Device.IsDevice(search.ST); ok {
 		usn = root.Device.GetDeviceUSNs()[search.ST]
+		agent = root.Device.UPnPServerDesc
 	} else if serv, ok := root.Device.HasService(search.ST); ok {
 		usn = serv.ServiceType
+		agent = root.Device.UPnPServerDesc
 	} else {
 		err := fmt.Sprintf("unable to locate search target %s", search.ST)
 		return SearchResponse{}, errors.New(err)
@@ -410,7 +420,7 @@ func NewSearchResponseMessage(props ServerProps, search *Search, root upnp.Root)
 		message:      message{RequestLine: RESPONSE},
 		Date:         time.Now().Format(http.TimeFormat),
 		EXT:          "",
-		ST:           quote(search.ST),
+		ST:           search.ST,
 		USN:          usn,
 		Location:     root.DeviceXMLLocation,
 		UserAgent:    agent,
