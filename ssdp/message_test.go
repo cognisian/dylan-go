@@ -134,16 +134,14 @@ func TestUpdateMessage(t *testing.T) {
 			}
 
 			//Test
-			want := 1
 			if got == nil {
-				t.Errorf("Did not generate correct update message. wanted: %d, got %d",
-					want, got)
+				t.Errorf("Did not generate update message. got NIL")
 			}
 
 			// Test
 			wantedNTS := "ssdp:update"
 			t.Logf("\n%s", got.String())
-			if got.NTS != wantedNTS {
+			if got != nil && got.NTS != wantedNTS {
 				t.Errorf("Did not generate correct update message. wanted: %s, got %s",
 					wantedNTS, got.NTS)
 			}
