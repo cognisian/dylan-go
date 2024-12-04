@@ -11,7 +11,7 @@ func TestAliveMessages(t *testing.T) {
 		testCase(func(t *testing.T, c *testContext) {
 
 			// Create the ALIVE messages
-			msgs, err := NewAliveMessages(*c.props, *c.dev)
+			msgs, err := NewAliveMessages(c.props, c.dev)
 			if err != nil {
 				t.Error("Unable to create new alive messages")
 			}
@@ -48,7 +48,7 @@ func TestByeByeMessages(t *testing.T) {
 			// Fixtures
 
 			// Create the BYEBYE messages
-			msgs, err := NewByeByeMessage(*c.props, *c.dev)
+			msgs, err := NewByeByeMessage(c.props, c.dev)
 			if err != nil {
 				t.Error("Unable to create new byebye message")
 			}
@@ -128,27 +128,24 @@ func TestUpdateMessage(t *testing.T) {
 			// Fixtures
 
 			// Create the BYEBYE messages
-			msgs, err := NewUpdateMessage(*c.props, *c.dev)
+			got, err := NewUpdateMessage(c.props, c.dev)
 			if err != nil {
 				t.Error("Unable to create new update message")
 			}
 
 			//Test
 			want := 1
-			got := len(msgs)
-			if want != got {
+			if got == nil {
 				t.Errorf("Did not generate correct update message. wanted: %d, got %d",
 					want, got)
 			}
 
 			// Test
 			wantedNTS := "ssdp:update"
-			for _, got := range msgs {
-				t.Logf("\n%s", got.String())
-				if got.NTS != wantedNTS {
-					t.Errorf("Did not generate correct update message. wanted: %s, got %s",
-						wantedNTS, got.NTS)
-				}
+			t.Logf("\n%s", got.String())
+			if got.NTS != wantedNTS {
+				t.Errorf("Did not generate correct update message. wanted: %s, got %s",
+					wantedNTS, got.NTS)
 			}
 		}),
 	)
@@ -221,7 +218,7 @@ func TestSearchMessage(t *testing.T) {
 			userAgent := "Test/Machine UPnP/2.0 Some/Other"
 
 			// Create the DISCOVER messages
-			got, err := NewSearchMessage(*c.props, st, userAgent, "", "")
+			got, err := NewSearchMessage(c.props, st, userAgent, "", "")
 			if err != nil {
 				t.Error("Unable to create new search message")
 			}
@@ -248,12 +245,12 @@ func TestSearchResponseMessage(t *testing.T) {
 			userAgent := "Test/Machine UPnP/2.0 Some/Other"
 
 			// Create the DISCOVER messages
-			search, err := NewSearchMessage(*c.props, wantedST, userAgent, "", "")
+			search, err := NewSearchMessage(c.props, wantedST, userAgent, "", "")
 			if err != nil {
 				t.Error("Unable to create new search message")
 			}
 
-			got, err := NewSearchResponseMessage(*c.props, &search, *c.dev)
+			got, err := NewSearchResponseMessage(c.props, search, c.dev)
 			if err != nil {
 				t.Error("Unable to create new search response message")
 			}

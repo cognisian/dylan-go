@@ -35,7 +35,7 @@ type ServerProps struct {
 
 type SsdpServer struct {
 	ControlPoints
-	ServerProps
+	*ServerProps
 	Conn       *net.UDPConn
 	RootDevice *upnp.Root
 	ctx        context.Context
@@ -106,7 +106,7 @@ func (srv *SsdpServer) announce() {
 	default:
 		<-initialTimer.C
 		slog.Info("Initial SSDP Announcement")
-		msgs, _ := NewAliveMessages(srv.ServerProps, *srv.RootDevice)
+		msgs, _ := NewAliveMessages(srv.ServerProps, srv.RootDevice)
 		for _, msg := range msgs {
 			slog.Info("Send SSDP Alive Message",
 				slog.String("message", msg.String()),
@@ -135,7 +135,7 @@ func (srv *SsdpServer) announce() {
 			<-interMsgTimer.C
 			go func() {
 				slog.Info("Periodic SSDP Announcement")
-				msgs, _ := NewAliveMessages(srv.ServerProps, *srv.RootDevice)
+				msgs, _ := NewAliveMessages(srv.ServerProps, srv.RootDevice)
 				for _, msg := range msgs {
 					// Wait small random time between announce messages
 					select {
@@ -194,7 +194,7 @@ func (srv *SsdpServer) dataReceived(conn *net.UDPConn, n int, buf []byte, addr *
 
 		// Check if this is a message we respond to
 		ssdpResp, err := NewSearchResponseMessage(srv.ServerProps, ssdpMsg.(*Search),
-			*srv.RootDevice)
+			srv.RootDevice)
 		if err != nil {
 			return err
 		}
@@ -212,7 +212,7 @@ func (srv *SsdpServer) dataReceived(conn *net.UDPConn, n int, buf []byte, addr *
 
 // Create a new SSDP server with the specified props (if empty then use defaults)
 // that will send/receive SSDP messages for the Device d
-func New(d *upnp.Root, props *ServerProps) (*SsdpServer, error) {
+func New(props *ServerProps, d *upnp.Root) (*SsdpServer, error) {
 
 	// If no network interface provided then error
 	if props.Inf == nil {
@@ -235,7 +235,7 @@ func New(d *upnp.Root, props *ServerProps) (*SsdpServer, error) {
 	}
 
 	srv := new(SsdpServer)
-	srv.ServerProps = *props
+	srv.ServerProps = props
 	srv.RootDevice = d
 
 	// Create the context to cancel/stop the server

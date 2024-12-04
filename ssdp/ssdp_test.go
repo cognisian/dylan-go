@@ -54,11 +54,11 @@ func testCase(test func(t *testing.T, c *testContext)) func(*testing.T) {
 
 func TestSSDPServer(t *testing.T) {
 
-	t.Run("Test Alive messages",
+	t.Run("Test Create new SSDP Server",
 		testCase(func(t *testing.T, c *testContext) {
 
 			// Start our SSDP server
-			server, err := New(c.dev, c.props)
+			server, err := New(c.props, c.dev)
 			if err != nil {
 				t.Error("Unable to create device/coonfig")
 			}

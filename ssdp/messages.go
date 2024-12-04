@@ -227,10 +227,10 @@ func Unmarshal(fields map[string]string) (msg SSDPMessage, err error) {
 // its services.  The props is the set of properites to initialize the SSDP
 // listener/writer, and the root UPnP device. It will return the list of announce
 // messages to that shouled be sent.
-func NewAliveMessages(props ServerProps, root upnp.Root) ([]Alive, error) {
+func NewAliveMessages(props *ServerProps, root *upnp.Root) ([]*Alive, error) {
 
 	// create array with min 4 slots for messages: 3 root, 1 service
-	announce := make([]Alive, 0, 4)
+	announce := make([]*Alive, 0, 4)
 
 	// Get BootID
 	if props.BootID == 0 {
@@ -244,9 +244,8 @@ func NewAliveMessages(props ServerProps, root upnp.Root) ([]Alive, error) {
 
 	// Announce the root device has arrived
 	// 3 announce messages are required for the root device
-	var rootDeviceMsg Alive
 	for nt, usn := range root.Device.GetDeviceUSNs() {
-		rootDeviceMsg = *new(Alive)
+		rootDeviceMsg := new(Alive)
 		rootDeviceMsg.notify = notify{
 			message:  message{RequestLine: NOTIFY},
 			Host:     props.Address.String(),
@@ -267,7 +266,7 @@ func NewAliveMessages(props ServerProps, root upnp.Root) ([]Alive, error) {
 
 	// Announce each service in each of the devices (ie root and embedded) is available
 	for nt, usn := range root.Device.GetServiceUSNs() {
-		rootDeviceMsg = *new(Alive)
+		rootDeviceMsg := new(Alive)
 		rootDeviceMsg.notify = notify{
 			message:  message{RequestLine: NOTIFY},
 			Host:     props.Address.String(),
@@ -290,15 +289,14 @@ func NewAliveMessages(props ServerProps, root upnp.Root) ([]Alive, error) {
 // Create the ssdp:bybye messages necessary to annouce the UPnP Device is leaving.  There
 // should be 1 byebye message per 1 alive message
 // The props is the set of properites to initialize the SSDP listener/writ
-func NewByeByeMessage(props ServerProps, root upnp.Root) ([]ByeBye, error) {
+func NewByeByeMessage(props *ServerProps, root *upnp.Root) ([]*ByeBye, error) {
 
 	// create array with min 4 slots for messages: 3 root, 1 service
-	announce := make([]ByeBye, 0, 4)
+	announce := make([]*ByeBye, 0, 4)
 
 	// Announce the root device is leaving
-	var rootDeviceMsg ByeBye
 	for nt, usn := range root.Device.GetDeviceUSNs() {
-		rootDeviceMsg = *new(ByeBye)
+		rootDeviceMsg := new(ByeBye)
 		rootDeviceMsg.notify = notify{
 			message:  message{RequestLine: NOTIFY},
 			Host:     props.Address.String(),
@@ -315,7 +313,7 @@ func NewByeByeMessage(props ServerProps, root upnp.Root) ([]ByeBye, error) {
 
 	// Announce each service in each of the devices (ie root and embedded) is available
 	for nt, usn := range root.Device.GetServiceUSNs() {
-		rootDeviceMsg = *new(ByeBye)
+		rootDeviceMsg := new(ByeBye)
 		rootDeviceMsg.notify = notify{
 			message:  message{RequestLine: NOTIFY},
 			Host:     props.Address.String(),
@@ -334,9 +332,7 @@ func NewByeByeMessage(props ServerProps, root upnp.Root) ([]ByeBye, error) {
 
 // Create the ssdp:bybye messages necessary to annouce the UPnP Device is leaving
 // The props is the set of properites to initialize the SSDP listener/writ
-func NewUpdateMessage(props ServerProps, root upnp.Root) ([]Update, error) {
-
-	announce := make([]Update, 0, 4)
+func NewUpdateMessage(props *ServerProps, root *upnp.Root) (*Update, error) {
 
 	// Get BootID
 	nextBootID := uint32(time.Now().Unix())
@@ -351,7 +347,7 @@ func NewUpdateMessage(props ServerProps, root upnp.Root) ([]Update, error) {
 	usn := usns["upnp:rootdevice"]
 
 	// Announce the root device is updating
-	rootDeviceMsg := *new(Update)
+	rootDeviceMsg := new(Update)
 	rootDeviceMsg.notify = notify{
 		message:  message{RequestLine: NOTIFY},
 		Host:     props.Address.String(),
@@ -364,20 +360,18 @@ func NewUpdateMessage(props ServerProps, root upnp.Root) ([]Update, error) {
 	rootDeviceMsg.Location = upnpURL
 	rootDeviceMsg.NextBootID = nextBootID
 
-	announce = append(announce, rootDeviceMsg)
-
 	// Update SSDP server props for next boot ID
 	props.BootID = nextBootID
 
-	return announce, nil
+	return rootDeviceMsg, nil
 }
 
 // Create the ssdp:discover message used by control point to find a networked device
-func NewSearchMessage(props ServerProps, st string, userAgent string,
-	CpName string, CpUUID string) (Search, error) {
+func NewSearchMessage(props *ServerProps, st string, userAgent string,
+	CpName string, CpUUID string) (*Search, error) {
 
 	// Announce the root device is leaving
-	rootDeviceMsg := *new(Search)
+	rootDeviceMsg := new(Search)
 	rootDeviceMsg.message = message{RequestLine: SEARCH}
 	rootDeviceMsg.Host = props.Address.String()
 	rootDeviceMsg.MAN = quote(DISCOVER)
@@ -397,7 +391,7 @@ func NewSearchMessage(props ServerProps, st string, userAgent string,
 // Create the search response message to respond to the search request by finding
 // the device/service which is being searched for.  Returns err if the search target
 // cannot be found
-func NewSearchResponseMessage(props ServerProps, search *Search, root upnp.Root) (SearchResponse, error) {
+func NewSearchResponseMessage(props *ServerProps, search *Search, root *upnp.Root) (*SearchResponse, error) {
 
 	var usn string
 	var agent string
@@ -412,11 +406,11 @@ func NewSearchResponseMessage(props ServerProps, search *Search, root upnp.Root)
 		agent = root.Device.UPnPServerDesc
 	} else {
 		err := fmt.Sprintf("unable to locate search target %s", search.ST)
-		return SearchResponse{}, errors.New(err)
+		return nil, errors.New(err)
 	}
 
 	// Respond to search request
-	responseMsg := SearchResponse{
+	responseMsg := &SearchResponse{
 		message:      message{RequestLine: RESPONSE},
 		Date:         time.Now().Format(http.TimeFormat),
 		EXT:          "",
