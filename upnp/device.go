@@ -161,15 +161,15 @@ func (d *Device) GetDeviceType() string {
 // or the value from the ST header of M-SEARCH request.
 func (d *Device) GetDeviceUSNs() map[string]string {
 
-	nt := map[string]string{
-		"uuid:" + d.UDN: "uuid:" + d.UDN,
-		d.DeviceType:    "uuid:" + d.UDN + "::" + d.DeviceType,
-	}
+	nt := make(map[string]string, 0)
 
 	// If this is the root/parent device (ie not an embedded device)
 	if d.ParentDevice == nil {
 		nt["upnp:rootdevice"] = "uuid:" + d.UDN + "::upnp:rootdevice"
 	}
+
+	nt["uuid:"+d.UDN] = "uuid:" + d.UDN
+	nt[d.DeviceType] = "uuid:" + d.UDN + "::" + d.DeviceType
 
 	return nt
 }
