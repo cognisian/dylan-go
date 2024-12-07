@@ -1,8 +1,10 @@
 package ssdp
 
 import (
+	"log/slog"
 	"main/upnp"
 	"net"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -12,11 +14,21 @@ type testContext struct {
 	cfg   *upnp.Server
 	dev   *upnp.Root
 	props *ServerProps
+	lgr   *slog.Logger
 }
 
 // Setup the UPnP Device before each test
 func (c *testContext) beforeEach() {
-	// Setup code for context goes here
+
+	// Setup the logger
+	opts := &slog.HandlerOptions{
+		Level: slog.LevelDebug,
+	}
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, opts))
+	slog.SetDefault(logger)
+	c.lgr = logger
+
+	// Load the test config file
 	cfg, err := upnp.LoadConfig(filepath.Join("testdata", "dylan.ini"))
 	if err == nil {
 		c.cfg = cfg
@@ -57,14 +69,35 @@ func TestSSDPServer(t *testing.T) {
 	t.Run("Test Create new SSDP Server",
 		testCase(func(t *testing.T, c *testContext) {
 
-			// Start our SSDP server
-			server, err := New(c.props, c.dev)
+			// Initialize our SSDP server
+			server, cancel, err := New(c.props, c.dev, c.lgr)
 			if err != nil {
 				t.Error("Unable to create device/coonfig")
 			}
-			defer server.Stop()
+			defer cancel()
 
-			server.Start()
+			// Start our SSDP server
+			go func() {
+				err = server.Start()
+				if err != nil {
+					t.Error("Unable to start SSDP server")
+				}
+			}()
+
+			// Start our SSDP client
+			conn, err := net.DialUDP("udp", nil, c.props.Address)
+			if err != nil {
+				t.Error("Unable to create test client")
+			}
+
+			// Write the test Alive message
+			msgs, err := NewAliveMessages(c.props, c.dev)
+			if err != nil {
+				t.Error("Unable to create test Alive Messages")
+			}
+			for _, msg := range msgs {
+				conn.WriteToUDP([]byte(msg.String()), c.props.Address)
+			}
 		}),
 	)
 }
