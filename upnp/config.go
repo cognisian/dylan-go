@@ -9,7 +9,7 @@ import (
 
 const (
 	DEFAULT = `
-		[Server]
+		[Main]
 		user=dylan
 		group=dylan
 		work_dir=/var/lib/dylan
@@ -59,7 +59,7 @@ type Audio struct {
 	LookupProvider  string   `ini:"lookup_provider,,allowshadow"`
 }
 
-type Server struct {
+type Main struct {
 	User         string `ini:"user,,allowshadow"`
 	Group        string `ini:"group,,allowshadow"`
 	WorkDir      string `ini:"work_dir,,allowshadow"`
@@ -74,7 +74,7 @@ type Server struct {
 }
 
 // Load the configuration file
-func LoadConfig(cfgFileName string) (*Server, error) {
+func LoadConfig(cfgFileName string) (*Main, error) {
 
 	cfg, err := ini.Load(
 		[]byte(DEFAULT), // Load the default config
@@ -85,8 +85,8 @@ func LoadConfig(cfgFileName string) (*Server, error) {
 		return nil, err
 	}
 
-	serverCfg := new(Server)
-	err = cfg.Section("Server").MapTo(serverCfg)
+	serverCfg := new(Main)
+	err = cfg.Section("Main").MapTo(serverCfg)
 	if err != nil {
 		slog.Error("unable to translate INI to struct", slog.Any("error", err))
 		return nil, err
@@ -111,7 +111,7 @@ func LoadConfig(cfgFileName string) (*Server, error) {
 		if ipnet, ok := addr.(*net.IPNet); ok && !ipnet.IP.IsLoopback() {
 			if ipnet.IP.To4() != nil {
 				serverCfg.IP = ipnet.IP.To4()
-				slog.Info("Setting IP", slog.String("ip", ipnet.IP.To4().String()),
+				slog.Info("Config UPnP server IP", slog.String("ip", ipnet.IP.To4().String()),
 					slog.String("interface", serverCfg.NetInterface))
 			}
 		}

@@ -79,7 +79,7 @@ type Root struct {
 
 // Create a new UPnP Device from the INI config and description XML file deviceFileName.
 // It returns the intialized UPnP device and any errors encountered loading or parsing the device XML.
-func NewDevice(config *Server, deviceFileName string) (*Root, error) {
+func NewDevice(config *Main, deviceFileName string) (*Root, error) {
 
 	var root *Root = new(Root)
 
