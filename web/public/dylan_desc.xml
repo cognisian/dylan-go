@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<root xmlns="urn:schemas-upnp-org:device-1-0">
+	<specVersion>
+		<major>1</major>
+		<minor>0</minor>
+	</specVersion>
+	<URLBase>http://{host}:{port}</URLBase>
+	<device>
+		<deviceType>urn:schemas-upnp-org:device:MediaServer:1</deviceType>
+		<friendlyName>Dylan Media Server</friendlyName>
+		<manufacturer>Cognisian</manufacturer>
+		<manufacturerURL>https://artificialbelligerence.com</manufacturerURL>
+		<modelDescription>UPnP and DLNA AV 2.0 Media Server</modelDescription>
+		<modelName>Dylan Media Server</modelName>
+		<modelNumber>1234567890</modelNumber>
+		<modelURL>https://artificialbelligerence.com</modelURL>
+		<serialNumber>1-23-456-7890</serialNumber>
+		<UDN>e8bdf401-9e1d-4ac9-b1b7-99930e2af2d2</UDN>
+		<UPC />
+		<iconList>
+			<icon>
+				<mimetype>image/png</mimetype>
+				<width>256</width>
+				<height>256</height>
+				<depth>24</depth>
+				<url>/images/dylan.png</url>
+			</icon>
+		</iconList>
+		<serviceList>
+			<service>
+				<serviceType>urn:schemas-upnp-org:service:ContentDirectory:1</serviceType>
+				<serviceId>urn:upnp-org:serviceId:ContentDirectory</serviceId>
+				<SCPDURL>/upnp_av_contentdirectory_1.0.xml</SCPDURL>
+				<controlURL>/upnp/control/contentdirectory</controlURL>
+				<eventSubURL>/upnp/event/contentdirectory</eventSubURL>
+			</service>
+			<service>
+				<serviceType>urn:schemas-upnp-org:service:ConnectionManager:1</serviceType>
+				<serviceId>urn:upnp-org:serviceId:ConnectionManager</serviceId>
+				<SCPDURL>/upnp_av_connectionmanager_1.0.xml</SCPDURL>
+				<controlURL>/upnp/control/connectionmanager</controlURL>
+				<eventSubURL>/upnp/event/connectionmanager</eventSubURL>
+			</service>
+		</serviceList>
+		<deviceList />
+		<presentationURL>/console/index.html</presentationURL>
+	</device>
+</root>
