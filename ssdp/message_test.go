@@ -248,8 +248,8 @@ func TestSearchResponseMessage(t *testing.T) {
 				t.Error("Unable to create new search message")
 			}
 
-			got, err := NewSearchResponseMessage(c.props, search, c.dev)
-			if err != nil {
+			got := NewSearchResponseMessage(c.props, search, c.dev)
+			if got == nil {
 				t.Error("Unable to create new search response message")
 			}
 

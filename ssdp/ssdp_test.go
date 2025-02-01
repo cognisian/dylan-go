@@ -11,7 +11,7 @@ import (
 
 // Test context to store the TestSuite setup data
 type testContext struct {
-	cfg   *upnp.Server
+	cfg   *upnp.Main
 	dev   *upnp.Root
 	props *ServerProps
 	lgr   *slog.Logger
@@ -22,9 +22,11 @@ func (c *testContext) beforeEach() {
 
 	// Setup the logger
 	opts := &slog.HandlerOptions{
-		Level: slog.LevelDebug,
+		Level:     slog.LevelDebug,
+		AddSource: true,
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, opts))
+
 	slog.SetDefault(logger)
 	c.lgr = logger
 
@@ -80,23 +82,57 @@ func TestSSDPServer(t *testing.T) {
 			go func() {
 				err = server.Start()
 				if err != nil {
-					t.Error("Unable to start SSDP server")
+					t.Errorf("Unable to start SSDP server; %s", err)
 				}
 			}()
 
 			// Start our SSDP client
 			conn, err := net.DialUDP("udp", nil, c.props.Address)
 			if err != nil {
-				t.Error("Unable to create test client")
+				t.Errorf("Unable to create test client on %s", c.props.Address)
 			}
 
+			msg := "NOTIFY * HTTP/1.1\r\n" +
+				"HOST: test\r\n" +
+				"CACHE-CONTROL: max-age=1800\r\n" +
+				"LOCATION: https://test\r\n" +
+				"NT: {{.NT}}\r\n" +
+				"NTS: ssdp:alive\r\n" +
+				"SERVER: test/1.0 UPnP/2.0 test/1.0\r\n" +
+				"USN: upnp:rootdevice\r\n" +
+				"\r\n"
+
 			// Write the test Alive message
-			msgs, err := NewAliveMessages(c.props, c.dev)
+			_, err = conn.WriteToUDP([]byte(msg), c.props.Address)
 			if err != nil {
-				t.Error("Unable to create test Alive Messages")
+				t.Errorf("error writing test message: %s", err)
 			}
-			for _, msg := range msgs {
-				conn.WriteToUDP([]byte(msg.String()), c.props.Address)
+
+			// Test
+			done := false
+			for !done {
+				select {
+				case err := <-server.ErrorCh:
+					t.Errorf("error in SSDP server: %s", err)
+					done = true
+				case tmsg := <-server.MessageCh:
+					t.Logf("Received message: \n%s", tmsg.String())
+					switch tmsg.MessageType() {
+					case ALIVE:
+						alive := tmsg.(*Alive)
+						t.Logf("Received ALIVE message: \n%s", alive.String())
+						if alive.Host != "test" {
+							t.Errorf("Did not receive correct alive host: wanted %s got %s",
+								"test", alive.Host)
+						}
+						if alive.USN != "upnp:rootdevice" {
+							t.Errorf("Did not receive correct alive USN: wanted %s got %s",
+								"upnp:rootdevice", alive.Host)
+						}
+					default:
+						t.Logf("Received unknown message: \n%s", tmsg.String())
+					}
+				}
 			}
 		}),
 	)

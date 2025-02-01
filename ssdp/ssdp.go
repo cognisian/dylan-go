@@ -35,20 +35,21 @@ type ServerProps struct {
 }
 
 type SsdpServer struct {
-	ControlPoints
 	*ServerProps
 	Conn       *net.UDPConn
 	RootDevice *upnp.Root
+	MessageCh  chan SSDPMessage
+	ErrorCh    chan error
 	ctx        context.Context
 	cancel     context.CancelFunc
-	error      chan error
 }
 
 type Server interface {
-	Start()
-	log()
+	Start() error
+	receive(*net.UDPConn)
 	announce()
 	dataReceived(conn *net.UDPConn, n int, buf []byte, addr *net.UDPAddr)
+	log() *slog.Logger
 }
 
 // Create a new SSDP server with the specified props (if empty then use defaults)
@@ -80,7 +81,8 @@ func New(props *ServerProps, d *upnp.Root, log *slog.Logger) (*SsdpServer, func(
 	srv.ServerProps = props
 	srv.RootDevice = d
 
-	srv.error = make(chan error)
+	srv.ErrorCh = make(chan error)
+	srv.MessageCh = make(chan SSDPMessage)
 
 	// Create the context to cancel/stop the server
 	srvCtx, cancel := context.WithCancel(context.Background())
@@ -100,47 +102,38 @@ func (srv *SsdpServer) Start() error {
 		return err
 	}
 	srv.Conn = conn
+	srv.log().Info("Started SSDP Server",
+		slog.String("inf", srv.ServerProps.Inf.Name),
+		slog.String("addr", srv.ServerProps.Address.String()))
 
 	// Announce this Device
 	go srv.announce()
 
-	go func() {
-		for {
-			select {
-			case <-srv.ctx.Done():
-				srv.log().Info("Cancel received")
-				return
-			default:
-				buf := make([]byte, 512)
-				n, addr, err := conn.ReadFromUDP(buf[0:])
-				if err != nil {
-					srv.error <- err
-					srv.log().Error("Error reading from network",
-						slog.Any("error", err))
-				} else {
-					go srv.dataReceived(conn, n, buf, addr)
-				}
-			}
-		}
-	}()
+	// Listen and respond to incoming SSDP messages
+	go srv.receive(conn)
 
 	return nil
 }
 
-// Stop and shutdown the SSDP server
-func (srv *SsdpServer) log() *slog.Logger {
-	l := srv.ctx.Value(slog.Logger{}).(*slog.Logger)
-	if l != nil {
-		return l
+// Loop waiting for network messages
+func (srv *SsdpServer) receive(conn *net.UDPConn) {
+	for {
+		select {
+		case <-srv.ctx.Done():
+			srv.log().Info("Cancel received")
+			return
+		default:
+			buf := make([]byte, 512)
+			n, addr, err := conn.ReadFromUDP(buf[0:])
+			if err != nil {
+				srv.ErrorCh <- err
+				srv.log().Error("Error reading from network",
+					slog.Any("error", err))
+			} else {
+				go srv.dataReceived(conn, n, buf, addr)
+			}
+		}
 	}
-
-	opts := &slog.HandlerOptions{
-		Level: slog.LevelInfo,
-	}
-	l = slog.New(slog.NewJSONHandler(os.Stdout, opts))
-	slog.SetDefault(l)
-
-	return l
 }
 
 // Send the announce messages
@@ -217,52 +210,73 @@ func (srv *SsdpServer) announce() {
 }
 
 // Process the incoming message to determine if it is of interest
-func (srv *SsdpServer) dataReceived(conn *net.UDPConn, n int, buf []byte, addr *net.UDPAddr) error {
+func (srv *SsdpServer) dataReceived(conn *net.UDPConn, n int, buf []byte, addr *net.UDPAddr) {
 	// Check if we need to add this to our list of control points
 	// Send response
 	msgMap := Parse(buf)
 	ssdpMsg, err := Unmarshal(msgMap)
 	if err != nil {
-		return nil
+		srv.ErrorCh <- err
+		return
 	}
 
 	// With the given message create it and set its values
 	switch ssdpMsg.MessageType() {
 	case ALIVE:
 		ssdpMsg = ssdpMsg.(*Alive)
+		srv.MessageCh <- ssdpMsg
 		srv.log().Info("Received SSDP Alive Message",
 			slog.String("message", ssdpMsg.String()),
 			slog.String("addr", addr.String()))
 	case UPDATE:
 		ssdpMsg = ssdpMsg.(*Update)
+		srv.MessageCh <- ssdpMsg
 		srv.log().Info("Received SSDP Update Message",
 			slog.String("message", ssdpMsg.String()),
 			slog.String("addr", addr.String()))
 	case BYEBYE:
 		ssdpMsg = ssdpMsg.(*ByeBye)
+		srv.MessageCh <- ssdpMsg
 		srv.log().Info("Received SSDP ByeBye Message",
 			slog.String("message", ssdpMsg.String()),
 			slog.String("addr", addr.String()))
 	case DISCOVER:
 		ssdpMsg = ssdpMsg.(*Search)
+		srv.MessageCh <- ssdpMsg
 		srv.log().Info("Received SSDP Discover Message",
 			slog.String("message", ssdpMsg.String()),
 			slog.String("addr", addr.String()))
 
 		// Check if this is a message we respond to
-		ssdpResp, err := NewSearchResponseMessage(srv.ServerProps, ssdpMsg.(*Search),
+		ssdpResp := NewSearchResponseMessage(srv.ServerProps, ssdpMsg.(*Search),
 			srv.RootDevice)
-		if err != nil {
-			return err
+		if ssdpResp != nil {
+			_, err = conn.WriteToUDP([]byte(ssdpResp.String()), addr)
+			if err != nil {
+				srv.ErrorCh <- err
+				return
+			}
+
+			//
+			srv.log().Info("Sent SSDP Response Message",
+				slog.String("message", ssdpResp.String()),
+				slog.String("addr", addr.String()))
 		}
-		_, err = conn.WriteToUDP([]byte(ssdpResp.String()), addr)
-		if err != nil {
-			return err
-		}
-		srv.log().Info("Sent SSDP Response Message",
-			slog.String("message", ssdpResp.String()),
-			slog.String("addr", addr.String()))
+	}
+}
+
+// Get the server's logger
+func (srv *SsdpServer) log() *slog.Logger {
+	l := srv.ctx.Value(slog.Logger{}).(*slog.Logger)
+	if l != nil {
+		return l
 	}
 
-	return nil
+	opts := &slog.HandlerOptions{
+		Level: slog.LevelInfo,
+	}
+	l = slog.New(slog.NewJSONHandler(os.Stdout, opts))
+	slog.SetDefault(l)
+
+	return l
 }

@@ -3,7 +3,6 @@ package ssdp
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"log/slog"
 	"main/upnp"
 	"net/http"
@@ -391,7 +390,7 @@ func NewSearchMessage(props *ServerProps, st string, userAgent string,
 // Create the search response message to respond to the search request by finding
 // the device/service which is being searched for.  Returns err if the search target
 // cannot be found
-func NewSearchResponseMessage(props *ServerProps, search *Search, root *upnp.Root) (*SearchResponse, error) {
+func NewSearchResponseMessage(props *ServerProps, search *Search, root *upnp.Root) *SearchResponse {
 
 	var usn string
 	var agent string
@@ -405,8 +404,7 @@ func NewSearchResponseMessage(props *ServerProps, search *Search, root *upnp.Roo
 		usn = serv.ServiceType
 		agent = root.Device.UPnPServerDesc
 	} else {
-		err := fmt.Sprintf("unable to locate search target %s", search.ST)
-		return nil, errors.New(err)
+		return nil
 	}
 
 	// Respond to search request
@@ -421,7 +419,7 @@ func NewSearchResponseMessage(props *ServerProps, search *Search, root *upnp.Roo
 		CacheControl: props.CacheTime,
 	}
 
-	return responseMsg, nil
+	return responseMsg
 }
 
 // Implement the SSDPMessage Interface for ALIVE
