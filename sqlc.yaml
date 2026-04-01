@@ -1,0 +1,9 @@
+version: "2"
+sql:
+  - engine: "sqlite"
+    queries: "model/queries/dylan_query.sql"
+    schema: "model/schema/dylan_schema.sql"
+    gen:
+      go:
+        package: "model"
+        out: "model"
