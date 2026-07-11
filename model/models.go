@@ -5,7 +5,6 @@
 package model
 
 import (
-	"database/sql"
 	"time"
 )
 
@@ -13,19 +12,19 @@ type File struct {
 	ID            int64
 	Path          string
 	Name          string
-	Type          sql.NullString
+	Type          string
 	Size          int64
 	Duration      int64
-	Bitrate       int64
-	ColorDepth    int64
-	Resolution    string
-	SampleFreq    int64
-	BitsPerSample int64
-	AudioChannels int64
+	Bitrate       *int64
+	ColorDepth    *int64
+	Resolution    *string
+	SampleFreq    *int64
+	BitsPerSample *int64
+	AudioChannels *int64
 	Hash          string
 	HashAlgo      string
 	Added         time.Time
-	Parsed        sql.NullBool
+	Parsed        bool
 }
 
 type Genre struct {
@@ -45,7 +44,7 @@ type Medium struct {
 	Title    string
 	Part     int64
 	Rating   int64
-	LastSeen sql.NullTime
+	LastSeen *time.Time
 }
 
 type Perform struct {
@@ -58,8 +57,8 @@ type Performer struct {
 	ID         int64
 	Slug       string
 	FirstName  string
-	MiddleName sql.NullString
-	LastName   sql.NullString
-	Rating     sql.NullInt64
-	LastSeen   sql.NullTime
+	MiddleName *string
+	LastName   *string
+	Rating     *int64
+	LastSeen   *time.Time
 }

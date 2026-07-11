@@ -7,11 +7,13 @@ package model
 
 import (
 	"context"
-	"database/sql"
 	"time"
 )
 
 const createFile = `-- name: CreateFile :execlastid
+;
+
+
 INSERT INTO Files (
     path, name, type, size, duration, bitrate,
     color_depth, resolution, sample_freq, 
@@ -24,19 +26,19 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 type CreateFileParams struct {
 	Path          string
 	Name          string
-	Type          sql.NullString
+	Type          string
 	Size          int64
 	Duration      int64
-	Bitrate       int64
-	ColorDepth    int64
-	Resolution    string
-	SampleFreq    int64
-	BitsPerSample int64
-	AudioChannels int64
+	Bitrate       *int64
+	ColorDepth    *int64
+	Resolution    *string
+	SampleFreq    *int64
+	BitsPerSample *int64
+	AudioChannels *int64
 	Hash          string
 	HashAlgo      string
 	Added         time.Time
-	Parsed        sql.NullBool
+	Parsed        bool
 }
 
 // INSERTS
@@ -65,6 +67,8 @@ func (q *Queries) CreateFile(ctx context.Context, arg CreateFileParams) (int64, 
 }
 
 const createGenre = `-- name: CreateGenre :execlastid
+;
+
 INSERT INTO Genres (
 	id, name
 )
@@ -85,6 +89,8 @@ func (q *Queries) CreateGenre(ctx context.Context, arg CreateGenreParams) (int64
 }
 
 const createMedia = `-- name: CreateMedia :execlastid
+;
+
 INSERT INTO Media (
 	file_id, title, part, rating, last_seen
 )
@@ -96,7 +102,7 @@ type CreateMediaParams struct {
 	Title    string
 	Part     int64
 	Rating   int64
-	LastSeen sql.NullTime
+	LastSeen *time.Time
 }
 
 func (q *Queries) CreateMedia(ctx context.Context, arg CreateMediaParams) (int64, error) {
@@ -114,6 +120,8 @@ func (q *Queries) CreateMedia(ctx context.Context, arg CreateMediaParams) (int64
 }
 
 const createMediaGenreAssoc = `-- name: CreateMediaGenreAssoc :execlastid
+;
+
 INSERT INTO MediaGenres (
 	media_id, genre_id
 )
@@ -134,6 +142,8 @@ func (q *Queries) CreateMediaGenreAssoc(ctx context.Context, arg CreateMediaGenr
 }
 
 const createPerformer = `-- name: CreatePerformer :execlastid
+;
+
 INSERT INTO Performers (
     slug, first_name, middle_name, last_name, rating, last_seen
 )
@@ -143,10 +153,10 @@ VALUES (?, ?, ?, ?, ?, ?)
 type CreatePerformerParams struct {
 	Slug       string
 	FirstName  string
-	MiddleName sql.NullString
-	LastName   sql.NullString
-	Rating     sql.NullInt64
-	LastSeen   sql.NullTime
+	MiddleName *string
+	LastName   *string
+	Rating     *int64
+	LastSeen   *time.Time
 }
 
 func (q *Queries) CreatePerformer(ctx context.Context, arg CreatePerformerParams) (int64, error) {
@@ -165,6 +175,9 @@ func (q *Queries) CreatePerformer(ctx context.Context, arg CreatePerformerParams
 }
 
 const createPerformerMediaAssoc = `-- name: CreatePerformerMediaAssoc :execlastid
+;
+
+
 INSERT INTO Performs (
 	performer_id, media_id
 )
@@ -186,217 +199,22 @@ func (q *Queries) CreatePerformerMediaAssoc(ctx context.Context, arg CreatePerfo
 }
 
 const getFile = `-- name: GetFile :one
-SELECT id, path, name, type, size, duration, bitrate, color_depth, resolution, sample_freq, bits_per_sample, audio_channels, hash, hash_algo, added, parsed
-FROM Files
-WHERE id = ?
+;
+
+SELECT f.id, f.path, f.name, f.type, f.size, f.duration, f.bitrate, f.color_depth, f.resolution, f.sample_freq, f.bits_per_sample, f.audio_channels, f.hash, f.hash_algo, f.added, f.parsed
+FROM Files f
+WHERE f.id = ?
 LIMIT 1
 `
 
-func (q *Queries) GetFile(ctx context.Context, id int64) (File, error) {
+type GetFileRow struct {
+	File File
+}
+
+func (q *Queries) GetFile(ctx context.Context, id int64) (GetFileRow, error) {
 	row := q.db.QueryRowContext(ctx, getFile, id)
-	var i File
+	var i GetFileRow
 	err := row.Scan(
-		&i.ID,
-		&i.Path,
-		&i.Name,
-		&i.Type,
-		&i.Size,
-		&i.Duration,
-		&i.Bitrate,
-		&i.ColorDepth,
-		&i.Resolution,
-		&i.SampleFreq,
-		&i.BitsPerSample,
-		&i.AudioChannels,
-		&i.Hash,
-		&i.HashAlgo,
-		&i.Added,
-		&i.Parsed,
-	)
-	return i, err
-}
-
-const getPeformerMediaCounts = `-- name: GetPeformerMediaCounts :one
-SELECT p.slug, count(*) as "count"
-FROM Performs s
-LEFT JOIN Media m ON s.media_id = m.id
-LEFT JOIN Performers p ON s.performer_id = p.id
-WHERE p.slug = ?
-GROUP BY p.slug
-ORDER BY count DESC
-`
-
-type GetPeformerMediaCountsRow struct {
-	Slug  sql.NullString
-	Count int64
-}
-
-func (q *Queries) GetPeformerMediaCounts(ctx context.Context, slug string) (GetPeformerMediaCountsRow, error) {
-	row := q.db.QueryRowContext(ctx, getPeformerMediaCounts, slug)
-	var i GetPeformerMediaCountsRow
-	err := row.Scan(&i.Slug, &i.Count)
-	return i, err
-}
-
-const getPeformersMediaCounts = `-- name: GetPeformersMediaCounts :many
-SELECT p.slug, count(*) as "count"
-FROM Performs s
-LEFT JOIN Media m ON s.media_id = m.id
-LEFT JOIN Performers p ON s.performer_id = p.id
-GROUP BY p.slug
-ORDER BY count DESC
-`
-
-type GetPeformersMediaCountsRow struct {
-	Slug  sql.NullString
-	Count int64
-}
-
-func (q *Queries) GetPeformersMediaCounts(ctx context.Context) ([]GetPeformersMediaCountsRow, error) {
-	rows, err := q.db.QueryContext(ctx, getPeformersMediaCounts)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []GetPeformersMediaCountsRow
-	for rows.Next() {
-		var i GetPeformersMediaCountsRow
-		if err := rows.Scan(&i.Slug, &i.Count); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const getPerformer = `-- name: GetPerformer :one
-
-SELECT id, slug, first_name, middle_name, last_name, rating, last_seen
-FROM Performers
-WHERE slug = ?
-LIMIT 1
-`
-
-// QUERY
-func (q *Queries) GetPerformer(ctx context.Context, slug string) (Performer, error) {
-	row := q.db.QueryRowContext(ctx, getPerformer, slug)
-	var i Performer
-	err := row.Scan(
-		&i.ID,
-		&i.Slug,
-		&i.FirstName,
-		&i.MiddleName,
-		&i.LastName,
-		&i.Rating,
-		&i.LastSeen,
-	)
-	return i, err
-}
-
-const getPerformerById = `-- name: GetPerformerById :one
-;
-
-SELECT id, slug, first_name, middle_name, last_name, rating, last_seen
-FROM Performers
-WHERE id = ?
-LIMIT 1
-`
-
-func (q *Queries) GetPerformerById(ctx context.Context, id int64) (Performer, error) {
-	row := q.db.QueryRowContext(ctx, getPerformerById, id)
-	var i Performer
-	err := row.Scan(
-		&i.ID,
-		&i.Slug,
-		&i.FirstName,
-		&i.MiddleName,
-		&i.LastName,
-		&i.Rating,
-		&i.LastSeen,
-	)
-	return i, err
-}
-
-const getPerformerMedia = `-- name: GetPerformerMedia :one
-;
-
-
-SELECT p.id, p.slug, p.first_name, p.middle_name, p.last_name, p.rating, p.last_seen, m.id, m.file_id, m.title, m.part, m.rating, m.last_seen
-FROM Performs s
-LEFT JOIN Media m ON s.media_id = m.id
-LEFT JOIN Performers p ON s.performer_id = p.id
-WHERE p.slug = ?
-ORDER BY p.slug, m.title
-`
-
-type GetPerformerMediaRow struct {
-	Performer Performer
-	Medium    Medium
-}
-
-// VIEWS
-func (q *Queries) GetPerformerMedia(ctx context.Context, slug string) (GetPerformerMediaRow, error) {
-	row := q.db.QueryRowContext(ctx, getPerformerMedia, slug)
-	var i GetPerformerMediaRow
-	err := row.Scan(
-		&i.Performer.ID,
-		&i.Performer.Slug,
-		&i.Performer.FirstName,
-		&i.Performer.MiddleName,
-		&i.Performer.LastName,
-		&i.Performer.Rating,
-		&i.Performer.LastSeen,
-		&i.Medium.ID,
-		&i.Medium.FileID,
-		&i.Medium.Title,
-		&i.Medium.Part,
-		&i.Medium.Rating,
-		&i.Medium.LastSeen,
-	)
-	return i, err
-}
-
-const getPerformerMediaFiles = `-- name: GetPerformerMediaFiles :one
-;
-
-SELECT p.id, p.slug, p.first_name, p.middle_name, p.last_name, p.rating, p.last_seen, m.id, m.file_id, m.title, m.part, m.rating, m.last_seen, f.id, f.path, f.name, f.type, f.size, f.duration, f.bitrate, f.color_depth, f.resolution, f.sample_freq, f.bits_per_sample, f.audio_channels, f.hash, f.hash_algo, f.added, f.parsed
-FROM Performs s
-LEFT JOIN Media m ON s.media_id = m.id
-LEFT JOIN Performers p ON s.performer_id = p.id
-LEFT JOIN Files f ON m.file_id = f.id
-WHERE p.slug = ?
-ORDER BY p.slug, m.title
-`
-
-type GetPerformerMediaFilesRow struct {
-	Performer Performer
-	Medium    Medium
-	File      File
-}
-
-func (q *Queries) GetPerformerMediaFiles(ctx context.Context, slug string) (GetPerformerMediaFilesRow, error) {
-	row := q.db.QueryRowContext(ctx, getPerformerMediaFiles, slug)
-	var i GetPerformerMediaFilesRow
-	err := row.Scan(
-		&i.Performer.ID,
-		&i.Performer.Slug,
-		&i.Performer.FirstName,
-		&i.Performer.MiddleName,
-		&i.Performer.LastName,
-		&i.Performer.Rating,
-		&i.Performer.LastSeen,
-		&i.Medium.ID,
-		&i.Medium.FileID,
-		&i.Medium.Title,
-		&i.Medium.Part,
-		&i.Medium.Rating,
-		&i.Medium.LastSeen,
 		&i.File.ID,
 		&i.File.Path,
 		&i.File.Name,
@@ -417,30 +235,183 @@ func (q *Queries) GetPerformerMediaFiles(ctx context.Context, slug string) (GetP
 	return i, err
 }
 
-const getPerformersMedia = `-- name: GetPerformersMedia :many
+const getMedia = `-- name: GetMedia :one
 ;
+
+SELECT m.id, m.file_id, m.title, m.part, m.rating, m.last_seen
+FROM Media m
+WHERE m.id = ?
+LIMIT 1
+`
+
+type GetMediaRow struct {
+	Medium Medium
+}
+
+func (q *Queries) GetMedia(ctx context.Context, id int64) (GetMediaRow, error) {
+	row := q.db.QueryRowContext(ctx, getMedia, id)
+	var i GetMediaRow
+	err := row.Scan(
+		&i.Medium.ID,
+		&i.Medium.FileID,
+		&i.Medium.Title,
+		&i.Medium.Part,
+		&i.Medium.Rating,
+		&i.Medium.LastSeen,
+	)
+	return i, err
+}
+
+const getMediaFiles = `-- name: GetMediaFiles :many
+;
+
+SELECT m.id, m.file_id, m.title, m.part, m.rating, m.last_seen
+FROM Media m
+LEFT JOIN Files f ON f.id = m.file_id
+WHERE m.id = ?
+`
+
+type GetMediaFilesRow struct {
+	Medium Medium
+}
+
+func (q *Queries) GetMediaFiles(ctx context.Context, id int64) ([]GetMediaFilesRow, error) {
+	rows, err := q.db.QueryContext(ctx, getMediaFiles, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetMediaFilesRow
+	for rows.Next() {
+		var i GetMediaFilesRow
+		if err := rows.Scan(
+			&i.Medium.ID,
+			&i.Medium.FileID,
+			&i.Medium.Title,
+			&i.Medium.Part,
+			&i.Medium.Rating,
+			&i.Medium.LastSeen,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getPeformerMediaCounts = `-- name: GetPeformerMediaCounts :one
+;
+
+SELECT p.slug, count(*) as "count"
+FROM Performs s
+LEFT JOIN Media m ON s.media_id = m.id
+LEFT JOIN Performers p ON s.performer_id = p.id
+WHERE p.slug = ?
+GROUP BY p.slug
+ORDER BY count DESC
+`
+
+type GetPeformerMediaCountsRow struct {
+	Slug  *string
+	Count int64
+}
+
+func (q *Queries) GetPeformerMediaCounts(ctx context.Context, slug string) (GetPeformerMediaCountsRow, error) {
+	row := q.db.QueryRowContext(ctx, getPeformerMediaCounts, slug)
+	var i GetPeformerMediaCountsRow
+	err := row.Scan(&i.Slug, &i.Count)
+	return i, err
+}
+
+const getPerformer = `-- name: GetPerformer :one
+
+SELECT p.id, p.slug, p.first_name, p.middle_name, p.last_name, p.rating, p.last_seen
+FROM Performers p
+WHERE p.slug = ?
+LIMIT 1
+`
+
+type GetPerformerRow struct {
+	Performer Performer
+}
+
+// QUERY
+func (q *Queries) GetPerformer(ctx context.Context, slug string) (GetPerformerRow, error) {
+	row := q.db.QueryRowContext(ctx, getPerformer, slug)
+	var i GetPerformerRow
+	err := row.Scan(
+		&i.Performer.ID,
+		&i.Performer.Slug,
+		&i.Performer.FirstName,
+		&i.Performer.MiddleName,
+		&i.Performer.LastName,
+		&i.Performer.Rating,
+		&i.Performer.LastSeen,
+	)
+	return i, err
+}
+
+const getPerformerById = `-- name: GetPerformerById :one
+;
+
+SELECT p.id, p.slug, p.first_name, p.middle_name, p.last_name, p.rating, p.last_seen
+FROM Performers p
+WHERE p.id = ?
+LIMIT 1
+`
+
+type GetPerformerByIdRow struct {
+	Performer Performer
+}
+
+func (q *Queries) GetPerformerById(ctx context.Context, id int64) (GetPerformerByIdRow, error) {
+	row := q.db.QueryRowContext(ctx, getPerformerById, id)
+	var i GetPerformerByIdRow
+	err := row.Scan(
+		&i.Performer.ID,
+		&i.Performer.Slug,
+		&i.Performer.FirstName,
+		&i.Performer.MiddleName,
+		&i.Performer.LastName,
+		&i.Performer.Rating,
+		&i.Performer.LastSeen,
+	)
+	return i, err
+}
+
+const getPerformerMedia = `-- name: GetPerformerMedia :many
+;
+
 
 SELECT p.id, p.slug, p.first_name, p.middle_name, p.last_name, p.rating, p.last_seen, m.id, m.file_id, m.title, m.part, m.rating, m.last_seen
 FROM Performs s
 LEFT JOIN Media m ON s.media_id = m.id
 LEFT JOIN Performers p ON s.performer_id = p.id
+WHERE p.slug = ?
 ORDER BY p.slug, m.title
 `
 
-type GetPerformersMediaRow struct {
+type GetPerformerMediaRow struct {
 	Performer Performer
 	Medium    Medium
 }
 
-func (q *Queries) GetPerformersMedia(ctx context.Context) ([]GetPerformersMediaRow, error) {
-	rows, err := q.db.QueryContext(ctx, getPerformersMedia)
+// VIEWS
+func (q *Queries) GetPerformerMedia(ctx context.Context, slug string) ([]GetPerformerMediaRow, error) {
+	rows, err := q.db.QueryContext(ctx, getPerformerMedia, slug)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []GetPerformersMediaRow
+	var items []GetPerformerMediaRow
 	for rows.Next() {
-		var i GetPerformersMediaRow
+		var i GetPerformerMediaRow
 		if err := rows.Scan(
 			&i.Performer.ID,
 			&i.Performer.Slug,
@@ -469,30 +440,33 @@ func (q *Queries) GetPerformersMedia(ctx context.Context) ([]GetPerformersMediaR
 	return items, nil
 }
 
-const getPerformersMediaFiles = `-- name: GetPerformersMediaFiles :many
+const getPerformerMediaFiles = `-- name: GetPerformerMediaFiles :many
+;
+
 SELECT p.id, p.slug, p.first_name, p.middle_name, p.last_name, p.rating, p.last_seen, m.id, m.file_id, m.title, m.part, m.rating, m.last_seen, f.id, f.path, f.name, f.type, f.size, f.duration, f.bitrate, f.color_depth, f.resolution, f.sample_freq, f.bits_per_sample, f.audio_channels, f.hash, f.hash_algo, f.added, f.parsed
 FROM Performs s
 LEFT JOIN Media m ON s.media_id = m.id
 LEFT JOIN Performers p ON s.performer_id = p.id
 LEFT JOIN Files f ON m.file_id = f.id
+WHERE p.slug = ?
 ORDER BY p.slug, m.title
 `
 
-type GetPerformersMediaFilesRow struct {
+type GetPerformerMediaFilesRow struct {
 	Performer Performer
 	Medium    Medium
 	File      File
 }
 
-func (q *Queries) GetPerformersMediaFiles(ctx context.Context) ([]GetPerformersMediaFilesRow, error) {
-	rows, err := q.db.QueryContext(ctx, getPerformersMediaFiles)
+func (q *Queries) GetPerformerMediaFiles(ctx context.Context, slug string) ([]GetPerformerMediaFilesRow, error) {
+	rows, err := q.db.QueryContext(ctx, getPerformerMediaFiles, slug)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []GetPerformersMediaFilesRow
+	var items []GetPerformerMediaFilesRow
 	for rows.Next() {
-		var i GetPerformersMediaFilesRow
+		var i GetPerformerMediaFilesRow
 		if err := rows.Scan(
 			&i.Performer.ID,
 			&i.Performer.Slug,
@@ -537,15 +511,78 @@ func (q *Queries) GetPerformersMediaFiles(ctx context.Context) ([]GetPerformersM
 	return items, nil
 }
 
-const getRandomGenres = `-- name: GetRandomGenres :many
+const getRandomMedia = `-- name: GetRandomMedia :many
+;
+
+SELECT m.id, m.file_id, m.title, m.part, m.rating, m.last_seen, f.id, f.path, f.name, f.type, f.size, f.duration, f.bitrate, f.color_depth, f.resolution, f.sample_freq, f.bits_per_sample, f.audio_channels, f.hash, f.hash_algo, f.added, f.parsed
+FROM Media m
+LEFT JOIN Files f ON f.id = m.file_id
+ORDER BY RANDOM()
+LIMIT ?1
+`
+
+type GetRandomMediaRow struct {
+	Medium Medium
+	File   File
+}
+
+func (q *Queries) GetRandomMedia(ctx context.Context, max int64) ([]GetRandomMediaRow, error) {
+	rows, err := q.db.QueryContext(ctx, getRandomMedia, max)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetRandomMediaRow
+	for rows.Next() {
+		var i GetRandomMediaRow
+		if err := rows.Scan(
+			&i.Medium.ID,
+			&i.Medium.FileID,
+			&i.Medium.Title,
+			&i.Medium.Part,
+			&i.Medium.Rating,
+			&i.Medium.LastSeen,
+			&i.File.ID,
+			&i.File.Path,
+			&i.File.Name,
+			&i.File.Type,
+			&i.File.Size,
+			&i.File.Duration,
+			&i.File.Bitrate,
+			&i.File.ColorDepth,
+			&i.File.Resolution,
+			&i.File.SampleFreq,
+			&i.File.BitsPerSample,
+			&i.File.AudioChannels,
+			&i.File.Hash,
+			&i.File.HashAlgo,
+			&i.File.Added,
+			&i.File.Parsed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getRandomMediaByGenres = `-- name: GetRandomMediaByGenres :many
+;
+
 SELECT id, name
 FROM Genres
 ORDER BY RANDOM()
-LIMIT ?
+LIMIT ?1
 `
 
-func (q *Queries) GetRandomGenres(ctx context.Context, limit int64) ([]Genre, error) {
-	rows, err := q.db.QueryContext(ctx, getRandomGenres, limit)
+func (q *Queries) GetRandomMediaByGenres(ctx context.Context, max int64) ([]Genre, error) {
+	rows, err := q.db.QueryContext(ctx, getRandomMediaByGenres, max)
 	if err != nil {
 		return nil, err
 	}
@@ -567,29 +604,97 @@ func (q *Queries) GetRandomGenres(ctx context.Context, limit int64) ([]Genre, er
 	return items, nil
 }
 
-const getRandomMedia = `-- name: GetRandomMedia :many
-SELECT id, file_id, title, part, rating, last_seen
-FROM Media
+const getRandomMediaByPerformers = `-- name: GetRandomMediaByPerformers :many
+;
+
+
+SELECT s.id, performer_id, media_id, p.id, slug, first_name, middle_name, last_name, p.rating, p.last_seen, m.id, file_id, title, part, m.rating, m.last_seen, f.id, path, name, type, size, duration, bitrate, color_depth, resolution, sample_freq, bits_per_sample, audio_channels, hash, hash_algo, added, parsed
+FROM Performs s
+LEFT JOIN Performers p ON p.id = s.performer_id
+LEFT JOIN Media m ON m.id = s.media_id
+LEFT JOIN Files f ON f.id = m.file_id
 ORDER BY RANDOM()
-LIMIT ?
+LIMIT ?1
 `
 
-func (q *Queries) GetRandomMedia(ctx context.Context, limit int64) ([]Medium, error) {
-	rows, err := q.db.QueryContext(ctx, getRandomMedia, limit)
+type GetRandomMediaByPerformersRow struct {
+	ID            int64
+	PerformerID   int64
+	MediaID       int64
+	ID_2          *int64
+	Slug          *string
+	FirstName     *string
+	MiddleName    *string
+	LastName      *string
+	Rating        *int64
+	LastSeen      *time.Time
+	ID_3          *int64
+	FileID        *int64
+	Title         *string
+	Part          *int64
+	Rating_2      *int64
+	LastSeen_2    *time.Time
+	ID_4          *int64
+	Path          *string
+	Name          *string
+	Type          *string
+	Size          *int64
+	Duration      *int64
+	Bitrate       *int64
+	ColorDepth    *int64
+	Resolution    *string
+	SampleFreq    *int64
+	BitsPerSample *int64
+	AudioChannels *int64
+	Hash          *string
+	HashAlgo      *string
+	Added         *time.Time
+	Parsed        *bool
+}
+
+// - RANDOM Lists
+func (q *Queries) GetRandomMediaByPerformers(ctx context.Context, max int64) ([]GetRandomMediaByPerformersRow, error) {
+	rows, err := q.db.QueryContext(ctx, getRandomMediaByPerformers, max)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Medium
+	var items []GetRandomMediaByPerformersRow
 	for rows.Next() {
-		var i Medium
+		var i GetRandomMediaByPerformersRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.PerformerID,
+			&i.MediaID,
+			&i.ID_2,
+			&i.Slug,
+			&i.FirstName,
+			&i.MiddleName,
+			&i.LastName,
+			&i.Rating,
+			&i.LastSeen,
+			&i.ID_3,
 			&i.FileID,
 			&i.Title,
 			&i.Part,
-			&i.Rating,
-			&i.LastSeen,
+			&i.Rating_2,
+			&i.LastSeen_2,
+			&i.ID_4,
+			&i.Path,
+			&i.Name,
+			&i.Type,
+			&i.Size,
+			&i.Duration,
+			&i.Bitrate,
+			&i.ColorDepth,
+			&i.Resolution,
+			&i.SampleFreq,
+			&i.BitsPerSample,
+			&i.AudioChannels,
+			&i.Hash,
+			&i.HashAlgo,
+			&i.Added,
+			&i.Parsed,
 		); err != nil {
 			return nil, err
 		}
@@ -604,40 +709,196 @@ func (q *Queries) GetRandomMedia(ctx context.Context, limit int64) ([]Medium, er
 	return items, nil
 }
 
-const getRandomPerformers = `-- name: GetRandomPerformers :many
-SELECT id, slug, first_name, middle_name, last_name, rating, last_seen
-FROM Performers
-ORDER BY RANDOM()
-LIMIT ?
+const updateFile = `-- name: UpdateFile :one
+;
+
+
+UPDATE Files
+SET
+	path = ?,
+	name = ?,
+	type = ?,
+	size = ?,
+	duration = ?,
+	bitrate = sql.narg('bitrate'),
+	color_depth = ?,
+	resolution = ?,
+	sample_freq = ?,
+	bits_per_sample = ?,
+	audio_channels = ?,
+	hash = ?,
+	hash_algo = ?,
+	added = ?,
+	parsed = ?
+WHERE id = ?15
+RETURNING id, path, name, type, size, duration, bitrate, color_depth, resolution, sample_freq, bits_per_sample, audio_channels, hash, hash_algo, added, parsed
 `
 
-func (q *Queries) GetRandomPerformers(ctx context.Context, limit int64) ([]Performer, error) {
-	rows, err := q.db.QueryContext(ctx, getRandomPerformers, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Performer
-	for rows.Next() {
-		var i Performer
-		if err := rows.Scan(
-			&i.ID,
-			&i.Slug,
-			&i.FirstName,
-			&i.MiddleName,
-			&i.LastName,
-			&i.Rating,
-			&i.LastSeen,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+type UpdateFileParams struct {
+	Path          string
+	Name          string
+	Type          string
+	Size          int64
+	Duration      int64
+	ColorDepth    *int64
+	Resolution    *string
+	SampleFreq    *int64
+	BitsPerSample *int64
+	AudioChannels *int64
+	Hash          string
+	HashAlgo      string
+	Added         time.Time
+	Parsed        bool
+	ID            int64
+}
+
+// UPDATES
+func (q *Queries) UpdateFile(ctx context.Context, arg UpdateFileParams) (File, error) {
+	row := q.db.QueryRowContext(ctx, updateFile,
+		arg.Path,
+		arg.Name,
+		arg.Type,
+		arg.Size,
+		arg.Duration,
+		arg.ColorDepth,
+		arg.Resolution,
+		arg.SampleFreq,
+		arg.BitsPerSample,
+		arg.AudioChannels,
+		arg.Hash,
+		arg.HashAlgo,
+		arg.Added,
+		arg.Parsed,
+		arg.ID,
+	)
+	var i File
+	err := row.Scan(
+		&i.ID,
+		&i.Path,
+		&i.Name,
+		&i.Type,
+		&i.Size,
+		&i.Duration,
+		&i.Bitrate,
+		&i.ColorDepth,
+		&i.Resolution,
+		&i.SampleFreq,
+		&i.BitsPerSample,
+		&i.AudioChannels,
+		&i.Hash,
+		&i.HashAlgo,
+		&i.Added,
+		&i.Parsed,
+	)
+	return i, err
+}
+
+const updateGenre = `-- name: UpdateGenre :one
+;
+
+UPDATE Genres
+SET
+	name = ?
+WHERE id = ?2
+RETURNING id, name
+`
+
+type UpdateGenreParams struct {
+	Name string
+	ID   int64
+}
+
+func (q *Queries) UpdateGenre(ctx context.Context, arg UpdateGenreParams) (Genre, error) {
+	row := q.db.QueryRowContext(ctx, updateGenre, arg.Name, arg.ID)
+	var i Genre
+	err := row.Scan(&i.ID, &i.Name)
+	return i, err
+}
+
+const updateMedia = `-- name: UpdateMedia :one
+;
+
+UPDATE Media
+SET
+	file_id = ?,
+	title = ?,
+	part = ?,
+	rating = ?,
+	last_seen = ?5
+WHERE id = ?6
+RETURNING id, file_id, title, part, rating, last_seen
+`
+
+type UpdateMediaParams struct {
+	FileID   int64
+	Title    string
+	Part     int64
+	Rating   int64
+	LastSeen *time.Time
+	ID       int64
+}
+
+func (q *Queries) UpdateMedia(ctx context.Context, arg UpdateMediaParams) (Medium, error) {
+	row := q.db.QueryRowContext(ctx, updateMedia,
+		arg.FileID,
+		arg.Title,
+		arg.Part,
+		arg.Rating,
+		arg.LastSeen,
+		arg.ID,
+	)
+	var i Medium
+	err := row.Scan(
+		&i.ID,
+		&i.FileID,
+		&i.Title,
+		&i.Part,
+		&i.Rating,
+		&i.LastSeen,
+	)
+	return i, err
+}
+
+const updatePerformer = `-- name: UpdatePerformer :one
+;
+
+UPDATE Performers
+SET
+	slug = ?,
+	first_name = ?,
+	middle_name = sql.narg('middle_name'),
+	last_name = sql.narg('last_name'),
+	rating = ?,
+	last_seen = ?4
+WHERE id = ?5
+RETURNING id, slug, first_name, middle_name, last_name, rating, last_seen
+`
+
+type UpdatePerformerParams struct {
+	Slug      string
+	FirstName string
+	Rating    *int64
+	LastSeen  *time.Time
+	ID        int64
+}
+
+func (q *Queries) UpdatePerformer(ctx context.Context, arg UpdatePerformerParams) (Performer, error) {
+	row := q.db.QueryRowContext(ctx, updatePerformer,
+		arg.Slug,
+		arg.FirstName,
+		arg.Rating,
+		arg.LastSeen,
+		arg.ID,
+	)
+	var i Performer
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.FirstName,
+		&i.MiddleName,
+		&i.LastName,
+		&i.Rating,
+		&i.LastSeen,
+	)
+	return i, err
 }

@@ -1,6 +1,26 @@
 --
 -- TABLES
 --
+CREATE TABLE Files (
+	"id"	INTEGER NOT NULL,
+	"path"	TEXT NOT NULL,
+	"name"	TEXT NOT NULL,
+	"type"	TEXT NOT NULL,
+	"size"	INTEGER NOT NULL,
+	"duration"	INTEGER NOT NULL,
+	"bitrate"	INTEGER DEFAULT 0,
+	"color_depth"	INTEGER DEFAULT 0,
+	"resolution"	TEXT,
+	"sample_freq"	INTEGER DEFAULT 0,
+	"bits_per_sample"	INTEGER DEFAULT 0,
+	"audio_channels"	INTEGER DEFAULT 0,
+	"hash"	TEXT NOT NULL,
+	"hash_algo"	TEXT NOT NULL,
+	"added"	DATETIME NOT NULL,
+	"parsed"	BOOLEAN NOT NULL,
+	PRIMARY KEY("id")
+);
+
 CREATE TABLE Performers (
 	"id"	INTEGER NOT NULL,
 	"slug"	TEXT NOT NULL,
@@ -9,32 +29,6 @@ CREATE TABLE Performers (
 	"last_name"	TEXT,
 	"rating"	INTEGER DEFAULT 0,
 	"last_seen"	DATETIME,
-	PRIMARY KEY("id")
-);
-
-CREATE TABLE Files (
-	"id"	INTEGER NOT NULL,
-	"path"	TEXT NOT NULL,
-	"name"	TEXT NOT NULL,
-	"type"	TEXT,
-	"size"	INTEGER NOT NULL,
-	"duration"	INTEGER NOT NULL,
-	"bitrate"	INTEGER NOT NULL,
-	"color_depth"	INTEGER NOT NULL,
-	"resolution"	TEXT NOT NULL,
-	"sample_freq"	INTEGER NOT NULL,
-	"bits_per_sample"	INTEGER NOT NULL,
-	"audio_channels"	INTEGER NOT NULL,
-	"hash"	TEXT NOT NULL,
-	"hash_algo"	TEXT NOT NULL,
-	"added"	DATETIME NOT NULL,
-	"parsed"	BOOLEAN,
-	PRIMARY KEY("id")
-);
-
-CREATE TABLE Genres (
-	"id"	INTEGER NOT NULL,
-	"name"	TEXT NOT NULL,
 	PRIMARY KEY("id")
 );
 
@@ -47,6 +41,12 @@ CREATE TABLE Media (
 	"last_seen"	DATETIME,
 	PRIMARY KEY("id"),
 	FOREIGN KEY("file_id") REFERENCES "Files"("id")
+);
+
+CREATE TABLE Genres (
+	"id"	INTEGER NOT NULL,
+	"name"	TEXT NOT NULL,
+	PRIMARY KEY("id")
 );
 
 CREATE TABLE Performs (

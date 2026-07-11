@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
+	"time"
 
 	"main/upnp"
 	"os"
@@ -88,48 +89,56 @@ func TestDataModel(t *testing.T) {
 
 			// Insert test row with uninitialized data
 			create := CreateFileParams{
-				Name:     "Test",
-				Path:     "/test",
-				Type:     sql.NullString{String: "video/mp4"},
-				Size:     100,
-				Duration: 1234,
-				Hash:     "abcdef",
-				HashAlgo: "md5",
+				Name:          "Test",
+				Path:          "/test",
+				Type:          "video/mp4",
+				Size:          100,
+				Duration:      1234,
+				Bitrate:       new(int64),
+				ColorDepth:    new(int64),
+				Resolution:    new(string),
+				SampleFreq:    new(int64),
+				BitsPerSample: new(int64),
+				AudioChannels: new(int64),
+				Hash:          "abcdef",
+				HashAlgo:      "md5",
+				Added:         time.Now(),
+				Parsed:        false,
 			}
 			fileId, err := queries.CreateFile(c.ctx, create)
 			if err != nil {
-				t.Error("Unable to insert a file")
+				t.Error("Unable to insert a file", err)
 			}
 
 			// Retrieve test row
 			mFile, err := queries.GetFile(c.ctx, fileId)
 			if err != nil {
-				t.Error("Unable to retrieve a file")
+				t.Error("Unable to retrieve a file", err)
 			}
 
 			want := "Test"
-			got := mFile.Name
+			got := mFile.File.Name
 			if want != got {
 				t.Errorf("Did not retrieve correct file. wanted: %s, got %s",
 					want, got)
 			}
 
 			want = "/test"
-			got = mFile.Path
+			got = mFile.File.Path
 			if want != got {
 				t.Errorf("Did not retrieve correct path. wanted: %s, got %s",
 					want, got)
 			}
 
 			wantNum := int64(100)
-			gotNum := mFile.Size
+			gotNum := mFile.File.Size
 			if wantNum != gotNum {
 				t.Errorf("Did not retrieve correct size. wanted: %s, got %s",
 					want, got)
 			}
 
 			wantNum = int64(0)
-			gotNum = mFile.BitsPerSample
+			gotNum = *mFile.File.BitsPerSample
 			if wantNum != gotNum {
 				t.Errorf("Did not retrieve correct bits per sample. wanted: %s, got %s",
 					want, got)
@@ -150,13 +159,21 @@ func TestDataModel(t *testing.T) {
 
 			// Insert test row with uninitialized file data
 			newFile := CreateFileParams{
-				Name:     "Test",
-				Path:     "/test",
-				Type:     sql.NullString{String: "video/mp4", Valid: true},
-				Size:     100,
-				Duration: 1234,
-				Hash:     "abcdef",
-				HashAlgo: "md5",
+				Name:          "Test",
+				Path:          "/test",
+				Type:          "video/mp4",
+				Size:          100,
+				Duration:      1234,
+				Bitrate:       new(int64),
+				ColorDepth:    new(int64),
+				Resolution:    new(string),
+				SampleFreq:    new(int64),
+				BitsPerSample: new(int64),
+				AudioChannels: new(int64),
+				Hash:          "abcdef",
+				HashAlgo:      "md5",
+				Added:         time.Now(),
+				Parsed:        false,
 			}
 			txQueries := queries.WithTx(tx)
 			fileId, err := txQueries.CreateFile(c.ctx, newFile)
@@ -175,10 +192,11 @@ func TestDataModel(t *testing.T) {
 			defer tx.Rollback()
 
 			// Insert test row with uninitialized performer data
+			lname := "Slug"
 			newPerformer := CreatePerformerParams{
 				Slug:      "test_slug",
 				FirstName: "Test",
-				LastName:  sql.NullString{String: "Slug", Valid: true},
+				LastName:  &lname,
 			}
 			txQueries = queries.WithTx(tx)
 			perfomerId, err := txQueries.CreatePerformer(c.ctx, newPerformer)
@@ -222,27 +240,27 @@ func TestDataModel(t *testing.T) {
 			}
 
 			want := "Test"
-			got := mData.Performer.FirstName
+			got := mData[0].Performer.FirstName
 			if want != got {
 				t.Errorf("Did not retrieve correct performer first name. wanted: %s, got %s",
 					want, got)
 			}
 
-			wantNull := sql.NullString{String: "Slug", Valid: true}
-			gotNull := mData.Performer.LastName
-			if !gotNull.Valid || wantNull != gotNull {
+			wantNull := "Slug"
+			gotNull := mData[0].Performer.LastName
+			if *gotNull != wantNull {
 				t.Errorf("Did not retrieve correct performer last name. wanted: %s, got %s",
 					want, got)
 			}
 
 			want = "Test Media"
-			got = mData.Medium.Title
+			got = mData[0].Medium.Title
 			if want != got {
 				t.Errorf("Did not retrieve correct performer media title. wanted: %s, got %s",
 					want, got)
 			}
 			want = "Test"
-			got = mData.File.Name
+			got = mData[0].File.Name
 			if want != got {
 				t.Errorf("Did not retrieve correct performer media file name. wanted: %s, got %s",
 					want, got)
