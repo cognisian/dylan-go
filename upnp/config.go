@@ -16,7 +16,7 @@ const (
 		log_dir=/var/lib/dylan/log
 		log_level=info
 		port=8200
-		net_interface=enp6s0
+		net_interface=enp3s0
 
 		[DLNA]
 		name=Dylan DLNA
@@ -26,7 +26,7 @@ const (
 
 		[Video]
 		video_dirs=''
-		video_categories="Movies,Actors,Genres,Rated,Random_Movies,Random_Actors,Random_Genres"
+		video_categories="Movies,Performs,Genres,Rated,Random_Movies,Random_Performers,Random_Genres"
 		random_count=25
 		lookup_provider=""
 
