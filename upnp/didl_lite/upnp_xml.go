@@ -156,6 +156,62 @@ type UpnpResource struct {
 	DaylightSaving   string  `xml:"upnp:daylightSaving,attr,omitempty"`
 }
 
+// Need custom marshaller to correctly add the xmlns prefix to Dublin Element tags
+func (upnp UpnpResource) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
+
+	// Shadow struct to add the xmlns prefix to tag names
+	type shadowUpnpResource struct {
+		ImportURI        string `xml:"upnp:importUri,attr,omitempty"`
+		ProtoInfo        string `xml:"upnp:protocolInfo,attr"` //required
+		Size             uint64 `xml:"upnp:size,attr,omitempty"`
+		Duration         string `xml:"upnp:duration,attr,omitempty"` // av:duration.cds1 regex
+		BitRate          uint64 `xml:"upnp:bitrate,attr,omitempty"`
+		SampleFreq       uint64 `xml:"upnp:sampleFrequency,attr,omitempty"`
+		BitsPerSample    uint64 `xml:"upnp:bitsPerSample,attr,omitempty"`
+		NumAudioChannels uint64 `xml:"upnp:nrAudioChannels,attr,omitempty"`
+		Resolution       string `xml:"upnp:resolution,attr,omitempty"` // custom string "[0-9]+x[0-9]+"
+		ColorDepth       string `xml:"upnp:colorDepth,attr,omitempty"`
+		TSpec            string `xml:"upnp:tspec,attr,omitempty"`
+		AllowedUse       string `xml:"upnp:allowedUse,attr,omitempty"`
+		ValidityStart    string `xml:"upnp:validityStart,attr,omitempty"`
+		ValidityEnd      string `xml:"upnp:validityEnd,attr,omitempty"`
+		RemainingTime    string `xml:"upnp:remainingTime,attr,omitempty"` // av:unsignedDuration
+		UpdateCount      uint64 `xml:"upnp:updateCount,attr,omitempty"`
+		UsageInfo        string `xml:"upnp:usageInfo,attr,omitempty"`
+		RightsInfoURI    string `xml:"upnp:rightsInfoURI,attr,omitempty"`
+		ContentInfoURI   string `xml:"upnp:contentInfoURI,attr,omitempty"`
+		RecordQuality    string `xml:"upnp:recordQuality,attr,omitempty"` // av:csv.1_.colonDelimPairs
+		Protection       string `xml:"upnp:protection,attr,omitempty"`
+		DaylightSaving   string `xml:"upnp:daylightSaving,attr,omitempty"`
+	}
+	aux := shadowUpnpResource{
+		ImportURI:        upnp.ImportURI.String(),
+		ProtoInfo:        upnp.ProtoInfo,
+		Size:             upnp.Size,
+		Duration:         upnp.Duration,
+		BitRate:          upnp.BitRate,
+		SampleFreq:       upnp.SampleFreq,
+		BitsPerSample:    upnp.BitsPerSample,
+		NumAudioChannels: upnp.NumAudioChannels,
+		Resolution:       upnp.Resolution,
+		ColorDepth:       upnp.ColorDepth,
+		TSpec:            upnp.TSpec,
+		AllowedUse:       upnp.AllowedUse,
+		ValidityStart:    upnp.ValidityStart,
+		ValidityEnd:      upnp.ValidityEnd,
+		RemainingTime:    upnp.RemainingTime,
+		UpdateCount:      upnp.UpdateCount,
+		UsageInfo:        upnp.UsageInfo,
+		RightsInfoURI:    upnp.RightsInfoURI.String(),
+		ContentInfoURI:   upnp.ContentInfoURI.String(),
+		RecordQuality:    upnp.RecordQuality,
+		Protection:       upnp.Protection,
+		DaylightSaving:   upnp.DaylightSaving,
+	}
+
+	return e.EncodeElement(aux, start)
+}
+
 //
 // The Following types apply for DIDL-Lite Containers or Items
 //
@@ -165,7 +221,9 @@ type UpnpResource struct {
 //	Base Properties
 //
 // =============================-=============================
-type ClassType struct {
+type UpnpContainerElement struct {
+	UpnpCommonElements
+	UpnpStorage
 }
 
 type UpnpCommonElements struct {
@@ -180,8 +238,8 @@ type UpnpCommonElements struct {
 //
 // =============================-=============================
 type UpnpObjectLinkElements struct {
-	ObjectLink    string `xml:"upnp objectLink,omitempty"`
-	ObjectLinkRef string `xml:"upnp objectLinkRef,omitempty"`
+	ObjectLink    []UpnpObjectLink `xml:"upnp objectLink,omitempty"`
+	ObjectLinkRef []UpnpObjectLink `xml:"upnp objectLinkRef,omitempty"`
 }
 
 type UpnpObjectLink struct {
@@ -325,11 +383,11 @@ type StorageMedium struct {
 }
 
 type UpnpStorage struct {
-	StorageTotal        uint64         `xml:"upnp storageTotal,omitempty"`
-	StorageUsed         uint64         `xml:"upnp storageUsed,omitempty"`
-	StorageFree         uint64         `xml:"upnp storageFree,omitempty"`
-	StorageMaxPartition uint64         `xml:"upnp storageMaxPartition,omitempty"`
-	StorageMedium       *StorageMedium `xml:"upnp storageMedium,omitempty"`
+	StorageTotal        uint64         `xml:"upnp:storageTotal,omitempty"`
+	StorageUsed         uint64         `xml:"upnp:storageUsed,omitempty"`
+	StorageFree         uint64         `xml:"upnp:storageFree,omitempty"`
+	StorageMaxPartition uint64         `xml:"upnp:storageMaxPartition,omitempty"`
+	StorageMedium       *StorageMedium `xml:"upnp:storageMedium,omitempty"`
 }
 
 // =============================-=============================
