@@ -1,6 +1,6 @@
 {
     "editor.minimap.sectionHeaderLetterSpacing": 1,
-    "editor.minimap.sectionHeaderFontSize": 10,
+    "editor.minimap.sectionHeaderFontSize": 10 ,
     "editor.fontSize": 18,
     "workbench.externalBrowser": "/usrr/bin/firefox",
     "go.testFlags": ["-v"],
