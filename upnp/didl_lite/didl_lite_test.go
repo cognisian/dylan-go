@@ -2,7 +2,6 @@ package didl_lite
 
 import (
 	"context"
-	"encoding/xml"
 	"log/slog"
 	"main/upnp"
 	"os"
@@ -10,8 +9,8 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/google/go-cmp/cmp"
 	xmlcmp "github.com/imflog/xmlcompare"
+	"github.com/nbio/xml"
 )
 
 // Test context to store the TestSuite setup data
@@ -166,28 +165,32 @@ func TestDataModel(t *testing.T) {
 				xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
 				xsi:schemaLocation="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/ http://www.upnp.org/schemas/av/didl-lite-v2-20060531.xsd urn:schemas-upnp-org:metadata-1-0/upnp/ http://www.upnp.org/schemas/av/upnp-v2-20061231.xsd">
 				
-				<container childCount="0" id="1" parentID="0" restricted="true" searchable="false">
-        		<upnp:storageUsed>-1</upnp:storageUsed>
+				<container childCount="0" id="1" parentID="0" restricted="true" searchable="true">
         		<dc:title>Video</dc:title>
         		<upnp:class>object.container.storageFolder</upnp:class>
+				<upnp:storageUsed>-1</upnp:storageUsed>
         		</container>
-        		<container childCount="2" id="2" parentID="0" restricted="true" searchable="false">
-        		<upnp:storageUsed>-1</upnp:storageUsed>
+        		<container childCount="2" id="2" parentID="0" restricted="false" searchable="false">
         		<dc:title>Music</dc:title>
         		<upnp:class>object.container.storageFolder</upnp:class>
+				<upnp:storageUsed>-1</upnp:storageUsed>
 				</container>
 			</DIDL-Lite>
 			`
 
 			// Create the Didl Lite struct test fixture to marshal into XML
-			containers := make([]*DidlLiteContainer, 0, 2)
+			containers := make([]DidlLiteContainer, 0, 2)
 
 			container := NewDidlLiteContainer("1", "0", true, "Video",
-				Class.STORAGE_FOLDER_CNTNR_CLASS, false)
+				Class.STORAGE_FOLDER_CNTNR_CLASS, true)
+			container.ChildCount = 0
+			container.UpnpStorage.StorageUsed = -1
 			containers = append(containers, container)
 
-			container = NewDidlLiteContainer("2", "0", true, "Music",
+			container = NewDidlLiteContainer("2", "0", false, "Music",
 				Class.STORAGE_FOLDER_CNTNR_CLASS, false)
+			container.ChildCount = 2
+			container.UpnpStorage.StorageUsed = -1
 			containers = append(containers, container)
 
 			didlLite := NewDidlLite(nil, containers, nil)
@@ -219,43 +222,100 @@ func TestDataModel(t *testing.T) {
 				xsi:schemaLocation="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/ http://www.upnp.org/schemas/av/didl-lite-v2-20060531.xsd urn:schemas-upnp-org:metadata-1-0/upnp/ http://www.upnp.org/schemas/av/upnp-v2-20061231.xsd">
 				
 				<container childCount="0" id="1" parentID="0" restricted="true" searchable="false">
-        		<upnp:storageUsed>-1</upnp:storageUsed>
-        		<dc:title>Video</dc:title>
-        		<upnp:class>object.container.storageFolder</upnp:class>
+					<dc:title>Video</dc:title>
+					<upnp:class>object.container.storageFolder</upnp:class>
+					<upnp:storageUsed>-1</upnp:storageUsed>
         		</container>
         		<container childCount="2" id="2" parentID="0" restricted="1" searchable="0">
-        		<upnp:storageUsed>-1</upnp:storageUsed>
-        		<dc:title>Music</dc:title>
-        		<upnp:class>object.container.storageFolder</upnp:class>
+					<dc:title>Music</dc:title>
+					<upnp:class>object.container.storageFolder</upnp:class>
+					<upnp:storageUsed>-1</upnp:storageUsed>
 				</container>
 			</DIDL-Lite>
 			`
 
 			// Unmarshal the given XML into a DidlLite structure
-			var fixture *DidlLite
+			var fixture DidlLite
 			err := xml.Unmarshal([]byte(didlXml), &fixture)
 			if err != nil {
-				t.Errorf("Unable to marshal XML to DIDL-Lite struct: %s", err)
+				t.Errorf("Unable to unmarshal XML to DIDL-Lite struct: %s", err)
 			}
 
-			// Create the Didl test structure to compare with
-			// the unmarshaled XML
-			containers := make([]*DidlLiteContainer, 0, 2)
-
-			container := NewDidlLiteContainer("1", "0", true, "Video",
-				Class.STORAGE_FOLDER_CNTNR_CLASS, false)
-			containers = append(containers, container)
-
-			container = NewDidlLiteContainer("2", "0", true, "Music",
-				Class.STORAGE_FOLDER_CNTNR_CLASS, false)
-			containers = append(containers, container)
-
-			expected := NewDidlLite(nil, containers, nil)
-
 			// Test
-			if !cmp.Equal(expected, fixture) {
-				t.Errorf("Unable to unmarshal DIDL XML correctly (-expected, +fixture):\n%s",
-					cmp.Diff(expected, fixture))
+			containers := len(fixture.Containers)
+			if containers != 2 {
+				t.Errorf("Unable to get the expected 2 DIDL-Lite Containers: wanted: %d, got %d",
+					2, containers)
+			}
+
+			container := fixture.Containers[0]
+
+			if container.Attributes.ID != "1" {
+				t.Errorf("Unable to get the expected ID of Container: wanted: %s, got %s",
+					"1", container.Attributes.ID)
+			}
+			if container.ParentID != "0" {
+				t.Errorf("Unable to get the expected ParentID of Container: wanted: %s, got %s",
+					"0", container.Attributes.ParentID)
+			}
+			if container.ChildCount != 0 {
+				t.Errorf("Unable to get the expected ChildCount of Container: wanted: %d, got %d",
+					0, container.ChildCount)
+			}
+			if container.Restricted != true {
+				t.Errorf("Unable to get the expected Restricted of Container: wanted: %t, got %t",
+					true, container.Restricted)
+			}
+			if container.Searchable != false {
+				t.Errorf("Unable to get the expected Searchable of Container: wanted: %t, got %t",
+					false, container.Searchable)
+			}
+			if container.Title != "Video" {
+				t.Errorf("Unable to get the expected Title of Container: wanted: %s, got %s",
+					"Video", container.Title)
+			}
+			if container.Class != Class.STORAGE_FOLDER_CNTNR_CLASS {
+				t.Errorf("Unable to get the expected Class of Container: wanted: %s, got %s",
+					Class.STORAGE_FOLDER_CNTNR_CLASS, container.Class)
+			}
+			if container.UpnpStorage.StorageUsed != -1 {
+				t.Errorf("Unable to get the expected Searchable of Container: wanted: %d, got %d",
+					-1, container.StorageUsed)
+			}
+
+			container = fixture.Containers[1]
+
+			if container.ID != "2" {
+				t.Errorf("Unable to get the expected ID of Container: wanted: %s, got %s",
+					"2", container.ID)
+			}
+			if container.ParentID != "0" {
+				t.Errorf("Unable to get the expected ParentID of Container: wanted: %s, got %s",
+					"0", container.ParentID)
+			}
+			if container.ChildCount != 2 {
+				t.Errorf("Unable to get the expected ChildCount of Container: wanted: %d, got %d",
+					2, container.ChildCount)
+			}
+			if container.Restricted != true {
+				t.Errorf("Unable to get the expected Restricted of Container: wanted: %t, got %t",
+					true, container.Restricted)
+			}
+			if container.Searchable != false {
+				t.Errorf("Unable to get the expected Searchable of Container: wanted: %t, got %ts",
+					false, container.Searchable)
+			}
+			if container.Title != "Music" {
+				t.Errorf("Unable to get the expected Title of Container: wanted: %s, got %s",
+					"Music", container.Title)
+			}
+			if container.Class != Class.STORAGE_FOLDER_CNTNR_CLASS {
+				t.Errorf("Unable to get the expected Class of Container: wanted: %s, got %s",
+					Class.STORAGE_FOLDER_CNTNR_CLASS, container.Class)
+			}
+			if container.StorageUsed != -1 {
+				t.Errorf("Unable to get the expected Searchable of Container: wanted: %d, got %d",
+					-1, container.StorageUsed)
 			}
 		}),
 	)

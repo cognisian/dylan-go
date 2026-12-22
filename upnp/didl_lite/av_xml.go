@@ -59,7 +59,7 @@ type avNames struct {
 	UNKNOWN         string
 }
 
-var AVDays = newAVRegistry()
+var AVDays = newAVDaysRegistry()
 
 func newAVDaysRegistry() *avDayOfWeek {
 	return &avDayOfWeek{

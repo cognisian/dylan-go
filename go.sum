@@ -8,6 +8,8 @@ github.com/imflog/xmlcompare v0.0.1 h1:1tidbCceG+NdnjrTxWtnx4XNaJVRa0Q795oRvEYNY
 github.com/imflog/xmlcompare v0.0.1/go.mod h1:zjepo5knNEV+OG0cfV3DhV2+fuCQMX4W7v08Hsz7HGA=
 github.com/mattn/go-sqlite3 v1.14.24 h1:tpSp2G2KyMnnQu99ngJ47EIkWVmliIizyZBfPrBWDRM=
 github.com/mattn/go-sqlite3 v1.14.24/go.mod h1:Uh1q+B4BYcTPb+yiD3kU8Ct7aC0hY9fxUwlHK0RXw+Y=
+github.com/nbio/xml v0.0.0-20260302224236-9f64bb3b5a9e h1:OMgr90nBmSVKJNpeowtWtslirStf06ym4oipqYQo7xE=
+github.com/nbio/xml v0.0.0-20260302224236-9f64bb3b5a9e/go.mod h1:990JnYmJZFrx1vI1TALoD6/fCqnWlTx2FrPbYy2wi5I=
 github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/stretchr/testify v1.11.1 h1:7s2iGBzp5EwR7/aIZr8ao5+dra3wiQyKjjFuvgVKu7U=

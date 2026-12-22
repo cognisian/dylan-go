@@ -1,143 +1,13 @@
 package didl_lite
 
 import (
-	"encoding/xml"
-	"errors"
+	"fmt"
 	"reflect"
+	"slices"
 	"strings"
+
+	"github.com/nbio/xml"
 )
-
-func DeepCopy(src, dst any) error {
-	if src == nil || dst == nil {
-		return errors.New("src and dst cannot be nil")
-	}
-
-	dstVal := reflect.ValueOf(dst)
-	if dstVal.Kind() != reflect.Ptr || dstVal.IsNil() {
-		return errors.New("dst must be a non-nil pointer")
-	}
-
-	srcVal := reflect.ValueOf(src)
-	return deepCopyValue(srcVal, dstVal.Elem())
-}
-
-func deepCopyValue(src, dst reflect.Value) error {
-	if !src.IsValid() || !dst.CanSet() {
-		return nil
-	}
-
-	// Unwrap source pointers
-	for src.Kind() == reflect.Ptr {
-		if src.IsNil() {
-			return nil
-		}
-		src = src.Elem()
-	}
-
-	// Allocate destination pointers if needed
-	if dst.Kind() == reflect.Ptr {
-		if dst.IsNil() {
-			dst.Set(reflect.New(dst.Type().Elem()))
-		}
-		return deepCopyValue(src, dst.Elem())
-	}
-
-	switch src.Kind() {
-	case reflect.Struct:
-		if dst.Kind() != reflect.Struct {
-			return nil
-		}
-		// Special case: copy value-types like time.Time directly if assignable
-		if src.Type().AssignableTo(dst.Type()) && src.Type().PkgPath() == "time" {
-			dst.Set(src)
-			return nil
-		}
-		for i := 0; i < src.NumField(); i++ {
-			srcFieldType := src.Type().Field(i)
-			if !srcFieldType.IsExported() {
-				continue
-			}
-
-			// Handle embedded (anonymous) structs by recursing into dst
-			if srcFieldType.Anonymous {
-				if err := deepCopyValue(src.Field(i), dst); err != nil {
-					return err
-				}
-				continue
-			}
-
-			dstField := dst.FieldByName(srcFieldType.Name)
-			if dstField.IsValid() && dstField.CanSet() {
-				if err := deepCopyValue(src.Field(i), dstField); err != nil {
-					return err
-				}
-			}
-		}
-
-	case reflect.Slice:
-		if dst.Kind() != reflect.Slice || src.IsNil() {
-			return nil
-		}
-		newSlice := reflect.MakeSlice(dst.Type(), src.Len(), src.Len())
-		for i := 0; i < src.Len(); i++ {
-			if err := deepCopyValue(src.Index(i), newSlice.Index(i)); err != nil {
-				return err
-			}
-		}
-		dst.Set(newSlice)
-
-	case reflect.Map:
-		if dst.Kind() != reflect.Map || src.IsNil() {
-			return nil
-		}
-		newMap := reflect.MakeMapWithSize(dst.Type(), src.Len())
-		iter := src.MapRange()
-		for iter.Next() {
-			newKey := reflect.New(dst.Type().Key()).Elem()
-			newVal := reflect.New(dst.Type().Elem()).Elem()
-			if err := deepCopyValue(iter.Key(), newKey); err != nil {
-				return err
-			}
-			if err := deepCopyValue(iter.Value(), newVal); err != nil {
-				return err
-			}
-			newMap.SetMapIndex(newKey, newVal)
-		}
-		dst.Set(newMap)
-
-	default:
-		if src.Type().AssignableTo(dst.Type()) {
-			dst.Set(src)
-		} else if src.Type().ConvertibleTo(dst.Type()) {
-			dst.Set(src.Convert(dst.Type()))
-		}
-	}
-
-	return nil
-}
-
-// Golang XML Marshal/Unmarshal bools
-// Create type to process booleans (true/false, 1/0)
-type BoolInt bool
-
-// MarshalText converts the boolean to "1" or "0"
-func (b BoolInt) MarshalText() ([]byte, error) {
-	if b {
-		return []byte("true"), nil
-	}
-	return []byte("false"), nil
-}
-
-// UnmarshalXMLAttr converts the XML attribute string into a BoolInt
-func (b *BoolInt) UnmarshalXMLAttr(attr xml.Attr) error {
-	val := strings.ToLower(attr.Value)
-	if val == "true" || val == "1" {
-		*b = true
-	} else {
-		*b = false
-	}
-	return nil
-}
 
 // XML Namespaces for DIDL-Lite
 const (
@@ -153,25 +23,101 @@ const (
 		"http://www.upnp.org/schemas/av/upnp-v2-20061231.xsd"
 )
 
-// DIDL-Lite Container WriteStatus ENUM
-var Status = newStatusRegistry()
+// Helper function to take a struct and return the array of XML attributes
+func toXMLAttr(src any) []xml.Attr {
 
-func newStatusRegistry() *statusNames {
-	return &statusNames{
-		WRITEABLE_STATUS:     "WRITEABLE",
-		PROTECTED_STATUS:     "PROTECTED",
-		NOT_WRITEABLE_STATUS: "NOT_WRITEABLE",
-		UNKNOWN_STATUS:       "UNKNOWN",
-		MIXED_STATUS:         "MIXED",
+	v := reflect.ValueOf(src)
+	t := reflect.TypeOf(src)
+
+	// Handle pointer types safely
+	if t.Kind() == reflect.Ptr {
+		v = v.Elem()
+		t = v.Type()
 	}
+
+	attrs := make([]xml.Attr, 0, v.NumField())
+
+	// Iterate over all struct fields
+	for i := 0; i < v.NumField(); i++ {
+
+		fieldInfo := t.Field(i)  // Get the metadata (name/tag/type etc)
+		fieldValue := v.Field(i) // Actual value
+
+		// Check if field can be export
+		if fieldValue.CanInterface() {
+
+			// Get returns "" if the tag is missing or empty
+			xmlTags := fieldInfo.Tag.Get("xml")
+			if xmlTags != "" {
+
+				// Split the list of xml tags and check if field is marked as attr
+				tags := strings.Split(xmlTags, ",")
+				if slices.Contains(tags, "attr") && !slices.Contains(tags, "omitempty") {
+
+					// Create the XML attribute
+					attrName := tags[0]
+					attrVal := xml.Attr{Name: xml.Name{Local: attrName}}
+					attrVal.Value = fmt.Sprintf("%v", v.Field(i).Interface())
+
+					// // Extract the xml tag's value
+					// switch fieldValue.Kind() {
+					// case reflect.String:
+					// 	attrVal.Value = fieldValue.String()
+					// case reflect.Bool:
+					// 	attrVal.Value = "false"
+					// 	if fieldValue.Bool() {
+					// 		attrVal.Value = "true"
+					// 	}
+					// case reflect.Uint, reflect.Uint8, reflect.Uint16,
+					// 	reflect.Uint32, reflect.Uint64:
+					// 	attrVal.Value = strconv.FormatUint(fieldValue.Uint(), 10)
+					// case reflect.Int, reflect.Int8, reflect.Int16,
+					// 	reflect.Int32, reflect.Int64:
+					// 	attrVal.Value = strconv.FormatInt(fieldValue.Int(), 10)
+					// }
+
+					// Add xml attribute
+					attrs = append(attrs, attrVal)
+				}
+			}
+		}
+	}
+
+	return attrs
 }
 
-type statusNames struct {
-	WRITEABLE_STATUS     string
-	PROTECTED_STATUS     string
-	NOT_WRITEABLE_STATUS string
-	UNKNOWN_STATUS       string
-	MIXED_STATUS         string
+// Extract the XML tags from a type and return the xml tag name, attributes and error
+func getXmlTags(a any) (string, []string) {
+
+	var tagName string
+	tagAttrs := make([]string, 0, 3)
+
+	v := reflect.ValueOf(a)
+	t := reflect.TypeOf(a)
+
+	// Handle pointer types safely
+	if t.Kind() == reflect.Ptr {
+		v = v.Elem()
+		t = v.Type()
+	}
+
+	// Iterate over all struct fields
+	for i := 0; i < t.NumField(); i++ {
+		field := t.Field(i)
+
+		// Extract the raw "xml" struct tag
+		xmlTag := field.Tag.Get("xml")
+		if xmlTag == "" || xmlTag == "-" {
+			continue
+		}
+
+		parts := strings.Split(xmlTag, ",")
+		tagName = parts[0]
+		tagAttrs = parts[1:]
+
+	}
+
+	return tagName, tagAttrs
 }
 
 ///////////////////////////////////////////////////////////
@@ -182,51 +128,15 @@ type statusNames struct {
 ///////////////////////////////////////////////////////////
 
 // Subset of Dublin Core (DCNS) elements used by DIDL-Lite
-type xmlDublinElements struct {
-	Contributor string `xml:"contributor,omitempty"`
-	Creator     string `xml:"creator,omitempty"`
-	Date        string `xml:"date,omitempty"`
-	Description string `xml:"description,omitempty"`
-	Language    string `xml:"language,omitempty"`
-	Publisher   string `xml:"publisher,omitempty"`
-	Relation    string `xml:"relation,omitempty"`
-	Rights      string `xml:"rights,omitempty"`
-}
-
-// Need custom marshaller to correctly add the xmlns prefix to Dublin Element tags
-func (de xmlDublinElements) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
-
-	// Shadow struct to add the xmlns prefix to tag names
-	type showdowDublinElems struct {
-		Contributor string `xml:"dc:contributor,omitempty"`
-		Creator     string `xml:"dc:creator,omitempty"`
-		Date        string `xml:"dc:date,omitempty"`
-		Description string `xml:"dc:description,omitempty"`
-		Language    string `xml:"dc:language,omitempty"`
-		Publisher   string `xml:"dc:publisher,omitempty"`
-		Relation    string `xml:"dc:relation,omitempty"`
-		Rights      string `xml:"dc:rights,omitempty"`
-	}
-	aux := showdowDublinElems{
-		Contributor: de.Contributor,
-		Creator:     de.Creator,
-		Date:        de.Date,
-		Description: de.Description,
-		Language:    de.Language,
-		Publisher:   de.Publisher,
-		Relation:    de.Relation,
-		Rights:      de.Rights,
-	}
-
-	return e.EncodeElement(aux, start)
-}
-
-// This a type used to set the child element of the DIDL root tag
-// The DIDL-Lite specification list these as an unbounded choice.
-type xmlDeclarationType struct {
-	Items        []*xmlItem       `xml:"item,omitempty"`
-	Containers   []*xmlContainer  `xml:"container,omitempty"`
-	Descriptions []*xmlDescriptor `xml:"desc,omitempty"`
+type DublinElements struct {
+	Contributor string `xml:"dc:contributor,omitempty"`
+	Creator     string `xml:"dc:creator,omitempty"`
+	Date        string `xml:"dc:date,omitempty"`
+	Description string `xml:"dc:description,omitempty"`
+	Language    string `xml:"dc:language,omitempty"`
+	Publisher   string `xml:"dc:publisher,omitempty"`
+	Relation    string `xml:"dc:relation,omitempty"`
+	Rights      string `xml:"dc:rights,omitempty"`
 }
 
 ///////////////////////////////////////////////////////////
@@ -235,44 +145,11 @@ type xmlDeclarationType struct {
 
 // These are the set of required and optional attributes and child tags for
 // high level DIDL container/item objects
-type xmlObject struct {
-	ID            string  `xml:"id,attr"`
-	ParentID      string  `xml:"parentID,attr"`
-	Restricted    BoolInt `xml:"restricted,attr"`
-	NeverPlayable BoolInt `xml:"neverPlayable,attr,omitempty"`
-	Title         string  `xml:"title"` // must be first child element of a container
-	Class         string  `xml:"class"` // must follow Title element
-}
-
-// Need custom marshaller to correctly add the xmlns prefix to Title/Class tags
-func (o xmlObject) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
-
-	// Encode the parent <tag> opening element
-	// (ie container/item tags that this Object attrs belong to)
-	if err := e.EncodeToken(start); err != nil {
-		return err
-	}
-
-	// Add the title/class tags in correct order with the correct xmlns prefix
-	titleStart := xml.StartElement{
-		Name: xml.Name{
-			Local: "dc:title",
-			Space: DC_NS,
-		}}
-	if err := e.EncodeElement(o.Title, titleStart); err != nil {
-		return err
-	}
-
-	classStart := xml.StartElement{
-		Name: xml.Name{
-			Local: "upnp:class",
-			Space: UPNP_NS,
-		}}
-	if err := e.EncodeElement(o.Class, classStart); err != nil {
-		return err
-	}
-
-	return e.EncodeToken(start.End())
+type Attributes struct {
+	ID            string `xml:"id,attr"`
+	ParentID      string `xml:"parentID,attr"`
+	Restricted    bool   `xml:"restricted,attr"`
+	NeverPlayable bool   `xml:"neverPlayable,attr,omitempty"`
 }
 
 // DIDL-Lite Descriptor
@@ -283,7 +160,7 @@ func (o xmlObject) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 // DIDL-Lite namespace.
 // A value for 'id' is required.
 // THis is the DTO struct used to define the XML structure
-type xmlDescriptor struct {
+type DidlLiteDescriptor struct {
 	XMLName   xml.Name `xml:"desc"`
 	ID        string   `xml:"id,attr"`
 	Namespace string   `xml:"namespace,attr"`
@@ -291,31 +168,12 @@ type xmlDescriptor struct {
 	Data      string   `xml:",chardata"`
 }
 
-// This is the public data structure to be manipulated by app
-type DidlLiteDescriptor struct {
-	ID        string
-	Namespace string
-	Type      string
-	Data      string
-}
-
-// Marshal the DidlLiteItem to the xmlItem struct
-func (src *DidlLiteDescriptor) CopyToXmlDescriptor() *xmlDescriptor {
-
-	return &xmlDescriptor{
-		ID:        src.ID,
-		Namespace: src.Namespace,
-		Type:      src.Type,
-		Data:      src.Data,
-	}
-}
-
 // DIDL-Lite Item
 // An item most often represents a single piece of AV data, such as a CD track,
 // a movie or an audio file. Items may be playable, meaning they have
 // information that can be played on a rendering device.
 //
-// In all cases, the first element in each xmlItem child element sequence is
+// In all cases, the first element in each DidlLiteItem child element sequence is
 // required to be "dc:title".
 // The 'upnp:class' element must also appear under item.
 // Each item is additionally required to specify a value for the 'id' attribute.
@@ -325,74 +183,16 @@ func (src *DidlLiteDescriptor) CopyToXmlDescriptor() *xmlDescriptor {
 // When restricted="true", the ability to change or delete the item is restricted.
 //
 // This is the DTO struct used to define the XML structure
-type xmlItem struct {
-	XMLName xml.Name `xml:"item"`
-	xmlObject
-	xmlDublinElements
-	UpnpCommonElements
-	RefID      string         `xml:"refID,attr"`
-	Resource   *UpnpResource  `xml:"res,omitempty"`
-	Descriptor *xmlDescriptor `xml:"desc,omitempty"`
-}
-
-// This is the public data structure to be manipulated by app
 type DidlLiteItem struct {
-	// Object
-	ID            string
-	ParentID      string
-	Restricted    bool
-	NeverPlayable bool
-	Title         string
-	Class         string
-	// DublinElements
-	Contributor string
-	Creator     string
-	Date        string
-	Description string
-	Language    string
-	Publisher   string
-	Relation    string
-	Rights      string
-	// UpnpCommonElements
-	SearchClass string
-	CreateClass string
-	WriteStatus string
-	// Didl Item
-	RefID      string
-	Resource   *UpnpResource
-	Descriptor *DidlLiteDescriptor
-}
-
-// Marshal the DidlLiteItem to the xmlItem struct
-func (src *DidlLiteItem) CopyToXmlItem() *xmlItem {
-
-	xmlDublin := xmlDublinElements{}
-	DeepCopy(src, &xmlDublin)
-
-	xmlUpnpCommon := UpnpCommonElements{}
-	DeepCopy(src, xmlUpnpCommon)
-
-	xmlDesc := xmlDescriptor{}
-	DeepCopy(src, &xmlDesc)
-
-	xmlUpnpRes := UpnpResource{}
-	DeepCopy(src.Resource, &xmlUpnpRes)
-
-	return &xmlItem{
-		xmlObject: xmlObject{
-			ID:            src.ID,
-			ParentID:      src.ParentID,
-			Restricted:    BoolInt(src.Restricted),
-			NeverPlayable: BoolInt(src.NeverPlayable),
-			Title:         src.Title,
-			Class:         src.Class,
-		},
-		xmlDublinElements:  xmlDublin,
-		UpnpCommonElements: xmlUpnpCommon,
-		RefID:              src.RefID,
-		Resource:           &xmlUpnpRes,
-		Descriptor:         &xmlDesc,
-	}
+	XMLName    xml.Name `xml:"item"`
+	Attributes          // Common DIDLLite attributes ID,parentID etc
+	Title      string   `xml:"dc:title"`   // must be first child element of a container
+	Class      string   `xml:"upnp:class"` // must follow Title element
+	DublinElements
+	UpnpElements
+	RefID      string              `xml:"refID,attr"`
+	Resource   *UpnpResource       `xml:"res,omitempty"`
+	Descriptor *DidlLiteDescriptor `xml:"desc,omitempty"`
 }
 
 // DIDL-Lite Container
@@ -409,107 +209,20 @@ func (src *DidlLiteItem) CopyToXmlItem() *xmlItem {
 // 'parentID' attributes.
 // Each container is also required to specify a value for the 'restricted' attribute
 // (true, false, 1, 0).
-// When restricted="true", the ability to change or delete the xmlContainer is restricted.
-type xmlContainer struct {
-	XMLName xml.Name `xml:"container"`
-	xmlObject
-	UpnpContainerElement
-	xmlDublinElements
-	Searchable BoolInt `xml:"searchable,attr"`
-	ChildCount uint32  `xml:"childCount,attr"`
-	xmlDeclarationType
-	Resource *UpnpResource `xml:"res,omitempty"`
-}
-
-// This is the public data structure to be manipulated by app
+// When restricted="true", the ability to change or delete the DidlLiteContainer is restricted.
 type DidlLiteContainer struct {
-	// Object
-	ID            string
-	ParentID      string
-	Restricted    bool
-	NeverPlayable bool
-	Title         string
-	Class         string
-	// DublinElements
-	Contributor string
-	Creator     string
-	Date        string
-	Description string
-	Language    string
-	Publisher   string
-	Relation    string
-	Rights      string
-	// UpnpCommonElements
-	SearchClass string
-	CreateClass string
-	WriteStatus string
-	// Didl Container
-	Searchable   bool
-	ChildCount   uint32
-	Items        []*DidlLiteItem
-	Containers   []*DidlLiteContainer
-	Descriptions []*DidlLiteDescriptor
-	Resource     *UpnpResource
-}
-
-// Marshal the DidlLiteItem to the xmlItem struct
-func (src *DidlLiteContainer) CopyToXmlContainer() *xmlContainer {
-
-	items := make([]*xmlItem, len(src.Items))
-	for _, v := range src.Items {
-
-		xmlItem := v.CopyToXmlItem()
-		items = append(items, xmlItem)
-	}
-
-	containers := make([]*xmlContainer, len(src.Containers))
-	for _, v := range src.Containers {
-
-		xmlContainer := v.CopyToXmlContainer()
-		containers = append(containers, xmlContainer)
-	}
-
-	descs := make([]*xmlDescriptor, len(src.Descriptions))
-	for _, v := range src.Descriptions {
-
-		xmlDesc := v.CopyToXmlDescriptor()
-		descs = append(descs, xmlDesc)
-	}
-
-	// Make the DIDL-Lite XML container struct
-	res := &xmlContainer{
-		xmlObject: xmlObject{
-			ID:            src.ID,
-			ParentID:      src.ParentID,
-			Restricted:    BoolInt(src.Restricted),
-			NeverPlayable: BoolInt(src.NeverPlayable),
-			Title:         src.Title,
-			Class:         src.Class,
-		},
-		Searchable: BoolInt(src.Searchable),
-		ChildCount: src.ChildCount,
-		xmlDeclarationType: xmlDeclarationType{
-			Items:        items,
-			Containers:   containers,
-			Descriptions: descs,
-		},
-	}
-
-	xmlDublin := xmlDublinElements{}
-	DeepCopy(src, &xmlDublin)
-	res.xmlDublinElements = xmlDublin
-
-	xmlUpnpContainerElem := UpnpContainerElement{}
-	DeepCopy(src, &xmlUpnpContainerElem)
-	res.UpnpContainerElement = xmlUpnpContainerElem
-
-	xmlUpnpRes := UpnpResource{}
-	if src.Resource != nil {
-		DeepCopy(src, &xmlUpnpRes)
-		res.Resource = &xmlUpnpRes
-	}
-
-	return res
+	XMLName    xml.Name `xml:"container"`
+	Attributes          // Common DIDLLite attributes ID,parentID etc
+	Title      string   `xml:"dc:title"`   // must be first child element of a container
+	Class      string   `xml:"upnp:class"` // must follow Title element
+	DublinElements
+	UpnpElements
+	Searchable   bool                 `xml:"searchable,attr"`
+	ChildCount   uint32               `xml:"childCount,attr"`
+	Items        []DidlLiteItem       `xml:"item,omitempty"`
+	Containers   []DidlLiteContainer  `xml:"container,omitempty"`
+	Descriptions []DidlLiteDescriptor `xml:"desc,omitempty"`
+	Resource     *UpnpResource        `xml:"res,omitempty"`
 }
 
 // /////////////////////////////////////////////////////////////////////////////
@@ -518,76 +231,49 @@ func (src *DidlLiteContainer) CopyToXmlContainer() *xmlContainer {
 // Unmarshalling this structure will work but Marshaling this structure
 // will not add the correct xmlns prefix to the attributes so need to
 // implement a custom Marshaler
-type xmlRoot struct {
-	XMLName  xml.Name `xml:"DIDL-Lite"`
-	DidlNS   string   `xml:"xmlns,attr"`
-	DcNS     string   `xml:"dc,attr"`
-	UpnpNS   string   `xml:"upnp,attr"`
-	DlnaNS   string   `xml:"dlna,attr"`
-	SchemaNS string   `xml:"xsi,attr"`
-	Xloc     string   `xml:"schemaLocation,attr"`
-	xmlDeclarationType
-}
-
-// This is the publicly managed object to be maniplated by app. It is also
-// the entry point for marshalling and unmarshalling the Didl Lite XML
 type DidlLite struct {
-	Items        []*DidlLiteItem
-	Containers   []*DidlLiteContainer
-	Descriptions []*DidlLiteDescriptor
+	XMLName      xml.Name             `xml:"DIDL-Lite"`
+	Items        []DidlLiteItem       `xml:"item,omitempty"`
+	Containers   []DidlLiteContainer  `xml:"container,omitempty"`
+	Descriptions []DidlLiteDescriptor `xml:"desc,omitempty"`
 }
 
-// Custom Marshal to convert the flat DidlLite into the correct XML struct
 func (dl DidlLite) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 
-	type shadowXmlRoot struct {
-		XMLName  xml.Name `xml:"DIDL-Lite"`
-		DidlNS   string   `xml:"xmlns,attr"`
-		DcNS     string   `xml:"xmlns:dc,attr"`
-		UpnpNS   string   `xml:"xmlns:upnp,attr"`
-		DlnaNS   string   `xml:"xmlns:dlna,attr"`
-		SchemaNS string   `xml:"xmlns:xsi,attr"`
-		Xloc     string   `xml:"xsi:schemaLocation,attr"`
-		xmlDeclarationType
+	// Alias the struct so we avoid infinite recursion
+	type alias DidlLite
+
+	// Set the DIDL-Lite root tag
+	start.Name.Local = "DIDL-Lite"
+
+	// Set the XML Namespace attributes
+	didlNs := xml.Attr{
+		Name:  xml.Name{Local: "xmlns"},
+		Value: DIDL_NS,
 	}
-	dto := shadowXmlRoot{
-		XMLName: xml.Name{
-			Local: "DIDL-Lite",
-			Space: DIDL_NS,
-		},
-		DidlNS:   DIDL_NS,
-		DcNS:     DC_NS,
-		UpnpNS:   UPNP_NS,
-		DlnaNS:   DLNA_NS,
-		SchemaNS: XSI_NS,
-		Xloc:     SCHEMA_LOC,
+	dublinCoreNs := xml.Attr{
+		Name:  xml.Name{Local: "xmlns:dc"},
+		Value: DC_NS,
+	}
+	upnpNs := xml.Attr{
+		Name:  xml.Name{Local: "xmlns:upnp"},
+		Value: UPNP_NS,
+	}
+	dlnaNs := xml.Attr{
+		Name:  xml.Name{Local: "xmlns:dlna"},
+		Value: DLNA_NS,
+	}
+	xsdNs := xml.Attr{
+		Name:  xml.Name{Local: "xmlns:xsi"},
+		Value: XSI_NS,
+	}
+	xmlLocNs := xml.Attr{
+		Name:  xml.Name{Local: "xsi:schemaLocation"},
+		Value: SCHEMA_LOC,
 	}
 
-	items := make([]*xmlItem, len(dl.Items))
-	for _, v := range dl.Items {
-
-		xmlItem := v.CopyToXmlItem()
-		items = append(items, xmlItem)
-	}
-	dto.xmlDeclarationType.Items = items
-
-	containers := make([]*xmlContainer, len(dl.Containers))
-	for _, v := range dl.Containers {
-
-		xmlContainer := v.CopyToXmlContainer()
-		containers = append(containers, xmlContainer)
-	}
-	dto.xmlDeclarationType.Containers = containers
-
-	descs := make([]*xmlDescriptor, len(dl.Descriptions))
-	for _, v := range dl.Descriptions {
-
-		xmlDesc := v.CopyToXmlDescriptor()
-		descs = append(descs, xmlDesc)
-	}
-	dto.xmlDeclarationType.Descriptions = descs
-
-	return e.Encode(dto)
+	start.Attr = append(start.Attr, didlNs, dublinCoreNs, upnpNs, dlnaNs, xsdNs, xmlLocNs)
+	return e.EncodeElement(alias(dl), start)
 }
 
 // /////////////////////////////////////////////////////////////////////////////
@@ -597,53 +283,45 @@ func (dl DidlLite) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 
 // Create a new DIDL-Lite Container
 func NewDidlLiteContainer(ID string, ParentID string, Restricted bool,
-	Title string, Class string, Searchable bool) *DidlLiteContainer {
+	Title string, Class string, Searchable bool) DidlLiteContainer {
 
-	return &DidlLiteContainer{
-		ID:           ID,
-		ParentID:     ParentID,
-		Restricted:   Restricted,
+	return DidlLiteContainer{
+		Attributes: Attributes{
+			ID:         ID,
+			ParentID:   ParentID,
+			Restricted: Restricted,
+		},
 		Title:        Title,
 		Class:        Class,
 		Searchable:   Searchable,
-		Items:        []*DidlLiteItem{},
-		Containers:   []*DidlLiteContainer{},
-		Descriptions: []*DidlLiteDescriptor{},
+		Items:        []DidlLiteItem{},
+		Containers:   []DidlLiteContainer{},
+		Descriptions: []DidlLiteDescriptor{},
 		Resource:     nil,
 	}
 }
 
 // Create a new DIDL-Lite Item
 func NewDidlLiteItemXml(ID string, ParentID string, Restricted bool,
-	Title string, Class string, RefID string) *DidlLiteItem {
+	Title string, Class string, RefID string) DidlLiteItem {
 
-	return &DidlLiteItem{
-		ID:         ID,
-		ParentID:   ParentID,
-		Restricted: Restricted,
-		Title:      Title,
-		Class:      Class,
-		RefID:      RefID,
+	return DidlLiteItem{
+		Attributes: Attributes{
+			ID:         ID,
+			ParentID:   ParentID,
+			Restricted: Restricted,
+		},
+		Title: Title,
+		Class: Class,
+		RefID: RefID,
 	}
 }
 
 // Create a new DIDL-Lite Item
-func NewDidlLite(Items []*DidlLiteItem, Containers []*DidlLiteContainer,
-	Descriptions []*DidlLiteDescriptor) *DidlLite {
+func NewDidlLite(Items []DidlLiteItem, Containers []DidlLiteContainer,
+	Descriptions []DidlLiteDescriptor) DidlLite {
 
-	if Items == nil {
-		Items = []*DidlLiteItem{}
-	}
-
-	if Containers == nil {
-		Containers = []*DidlLiteContainer{}
-	}
-
-	if Descriptions == nil {
-		Descriptions = []*DidlLiteDescriptor{}
-	}
-
-	return &DidlLite{
+	return DidlLite{
 		Items:        Items,
 		Containers:   Containers,
 		Descriptions: Descriptions,
