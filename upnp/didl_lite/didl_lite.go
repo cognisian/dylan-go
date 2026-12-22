@@ -302,7 +302,7 @@ func NewDidlLiteContainer(ID string, ParentID string, Restricted bool,
 }
 
 // Create a new DIDL-Lite Item
-func NewDidlLiteItemXml(ID string, ParentID string, Restricted bool,
+func NewDidlLiteItem(ID string, ParentID string, Restricted bool,
 	Title string, Class string, RefID string) DidlLiteItem {
 
 	return DidlLiteItem{

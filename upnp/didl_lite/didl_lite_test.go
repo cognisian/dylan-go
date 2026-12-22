@@ -70,90 +70,103 @@ func testCase(test func(t *testing.T, c *testContext)) func(*testing.T) {
 
 func TestDataModel(t *testing.T) {
 
-	t.Run("Test Marshal of DIDL-Lite Item",
+	t.Run("Test Marshal of DIDL-Lite Item to XML",
 		testCase(func(t *testing.T, c *testContext) {
 
-			// // Testing Struct -> XML string
-			// fixture := `
-			// <DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/"
-			// 	xmlns:dc="http://purl.org/dc/elements/1.1/"
-			// 	xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"
-			// 	xmlns:dlna="urn:schemas-dlna-org:metadata-1-0/"
-			// 	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-			// 	xsi:schemaLocation="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/ http://www.upnp.org/schemas/av/didl-lite-v2-20060531.xsd urn:schemas-upnp-org:metadata-1-0/upnp/ http://www.upnp.org/schemas/av/upnp-v2-20061231.xsd">
+			// Testing Struct -> XML string
+			expected := `
+			<?xml version="1.0" encoding="utf-8"?>
+			<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/"
+				xmlns:dc="http://purl.org/dc/elements/1.1/"
+				xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"
+				xmlns:dlna="urn:schemas-dlna-org:metadata-1-0/"
+				xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+				xsi:schemaLocation="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/ http://www.upnp.org/schemas/av/didl-lite-v2-20060531.xsd urn:schemas-upnp-org:metadata-1-0/upnp/ http://www.upnp.org/schemas/av/upnp-v2-20061231.xsd">
 
-			// 	<item id="1" parentID="0" restricted="false" refID="ident">
-			// 	<dc:title>TEST</dc:title><upnp:class>object.item</upnp:class>
-			// 	</item>
-			// </DIDL-Lite>
-			// `
+				<item id="1" parentID="0" restricted="false" refID="ident">
+				<dc:title>TEST</dc:title><upnp:class>object.item</upnp:class>
+				</item>
+			</DIDL-Lite>
+			`
 
-			// // Create the equivalent data object to spit out XML
-			// item := NewDidlItemXml("1", "0", false, "TEST",
-			// 	Class.ITEM_CLASS, "ident")
-			// items := make([]*xmlItem, 1)
-			// items = append(items, item)
-			// expected := CreateNewDidlXml(items, nil, nil)
+			items := make([]DidlLiteItem, 0, 1)
 
-			// // TEST Marshal the Struct
-			// didlXml, err := xml.MarshalIndent(expected, " ", " ")
-			// if err != nil {
-			// 	t.Errorf("Unable to marshal XML: %s", err)
-			// }
+			// Create the equivalent data object to spit out XML
+			item := NewDidlLiteItem("1", "0", false, "TEST",
+				Class.ITEM_CLASS, "ident")
+			items = append(items, item)
 
-			// // Test if the XML we spit out is valid
-			// diff, err := xmlcmp.Equal(string(didlXml), fixture)
-			// if err != nil {
-			// 	t.Errorf("XML could not be compared correctly: %s", err)
-			// } else {
-			// 	if diff {
-			// 		t.Errorf("Unable to unmarshal XML")
-			// 	}
-			// }
+			didlLite := NewDidlLite(items, nil, nil)
+
+			// Test
+			didlXml, err := xml.MarshalIndent(didlLite, " ", " ")
+			if err != nil {
+				t.Errorf("Unable to marshal XML: %s", err)
+			}
+			fixture := xml.Header + string(didlXml)
+
+			equal, err := xmlcmp.Equal(expected, fixture)
+			if err != nil || equal == false {
+				t.Errorf("Correct XML was not marshaled:\nWanted: %s\n Got: %s",
+					expected, fixture)
+			}
 		}),
 	)
 
 	t.Run("Test Unmarshal of DIDL-Lite Item",
 		testCase(func(t *testing.T, c *testContext) {
 
-			// // Testing XML string -> Struct
-			// fixture := `
-			// <?xml version="1.0" encoding="utf-8"?>
-			// <DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite"
-			// 	xmlns:dc="http://purl.org/dc/elements/1.1/"
-			// 	xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"
-			// 	xmlns:dlna="urn:schemas-dlna-org:metadata-1-0/"
-			// 	xsi:schemaLocation="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite http://www.upnp.org/schemas/av/didl-lite-v2-20060531.xsd urn:schemas-upnp-org:metadata-1-0/upnp/ http://www.upnp.org/schemas/av/upnp-v2-20061231.xsd">
+			// Testing XML string -> Struct
+			didlXml := `
+			<?xml version="1.0" encoding="utf-8"?>
+			<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite"
+				xmlns:dc="http://purl.org/dc/elements/1.1/"
+				xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"
+				xmlns:dlna="urn:schemas-dlna-org:metadata-1-0/"
+				xsi:schemaLocation="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite http://www.upnp.org/schemas/av/didl-lite-v2-20060531.xsd urn:schemas-upnp-org:metadata-1-0/upnp/ http://www.upnp.org/schemas/av/upnp-v2-20061231.xsd">
 
-			// 	<item id="1" parentID="0" restricted="0" refID="ident">
-			// 	<dc:title>TEST</dc:title><upnp:class>object.item</upnp:class>
-			// 	</item>
-			// </DIDL-Lite>
-			// `
+				<item id="1" parentID="0" restricted="0" refID="ident">
+				<dc:title>TEST</dc:title>
+				<upnp:class>object.item</upnp:class>
+				</item>
+			</DIDL-Lite>
+			`
 
-			// items := make([]*xmlItem, 0, 2)
-			// item := NewDidlItemXml("1", "0", false, "TEST",
-			// 	Class.ITEM_CLASS, "ident")
-			// items = append(items, item)
-			// expected := CreateNewDidlXml(items, nil, nil)
+			// Unmarshal the given XML into a DidlLite structure
+			var fixture DidlLite
+			err := xml.Unmarshal([]byte(didlXml), &fixture)
+			if err != nil {
+				t.Errorf("Unable to unmarshal XML to DIDL-Lite struct: %s", err)
+			}
 
-			// didlXml, err := xml.MarshalIndent(expected, " ", " ")
-			// if err != nil {
-			// 	t.Errorf("Unable to marshal XML: %s", err)
-			// }
+			// Test
+			items := len(fixture.Items)
+			if items != 1 {
+				t.Errorf("Unable to get the expected DIDL-Lite Item: wanted: %d, got %d",
+					1, items)
+			}
 
-			// diff, err := xmlcmp.Equal(string(didlXml), fixture)
-			// if err != nil {
-			// 	t.Errorf("XML could not be compared correctly: %s", err)
-			// } else {
-			// 	if diff {
-			// 		t.Errorf("Unable to unmarshal XML")
-			// 	}
-			// }
+			item := fixture.Items[0]
+			if item.Attributes.ID != "1" {
+				t.Errorf("Unable to get the expected ID of Item: wanted: %s, got %s",
+					"1", item.Attributes.ID)
+			}
+			if item.ParentID != "0" {
+				t.Errorf("Unable to get the expected ParentID of Item: wanted: %s, got %s",
+					"0", item.Attributes.ParentID)
+			}
+			if item.Restricted != false {
+				t.Errorf("Unable to get the expected Restricted of Item: wanted: %t, got %t",
+					false, item.Restricted)
+			}
+			if item.RefID != "ident" {
+				t.Errorf("Unable to get the expected RefID of Item: wanted: %s, got %s",
+					"ident", item.RefID)
+			}
 		}),
 	)
 
-	t.Run("Test Marshal of DIDL-Lite Container",
+	t.Run("Test Marshal of DIDL-Lite Container to XML",
 		testCase(func(t *testing.T, c *testContext) {
 
 			expected := `
@@ -195,6 +208,7 @@ func TestDataModel(t *testing.T) {
 
 			didlLite := NewDidlLite(nil, containers, nil)
 
+			//Test
 			didlXml, err := xml.MarshalIndent(didlLite, " ", " ")
 			if err != nil {
 				t.Errorf("Unable to marshal XML: %s", err)
@@ -209,7 +223,7 @@ func TestDataModel(t *testing.T) {
 		}),
 	)
 
-	t.Run("Test Unmarshal of XML to DIDL-Lite strcture",
+	t.Run("Test Unmarshal of XML DIDL-Lite Container to strcture",
 		testCase(func(t *testing.T, c *testContext) {
 
 			didlXml := `
